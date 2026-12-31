@@ -24,9 +24,13 @@ export interface ColourReportRecord {
 
 export interface Prefs {
   pace: 'standard' | 'fast';
+  /** True once the first-launch tutorial has been completed or skipped. */
+  onboarded: boolean;
+  /** Contextual tip ids the user has dismissed so guidance stays out of the way. */
+  dismissedTips: string[];
 }
 
-const DEFAULT_PREFS: Prefs = { pace: 'standard' };
+const DEFAULT_PREFS: Prefs = { pace: 'standard', onboarded: false, dismissedTips: [] };
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -173,7 +177,12 @@ export function findAnchor(
 }
 
 export function loadPrefs(): Prefs {
-  return { ...DEFAULT_PREFS, ...readJson<Partial<Prefs>>(KEY_PREFS, {}) };
+  const raw = readJson<Partial<Prefs>>(KEY_PREFS, {});
+  return {
+    ...DEFAULT_PREFS,
+    ...raw,
+    dismissedTips: Array.isArray(raw.dismissedTips) ? raw.dismissedTips.filter((x): x is string => typeof x === 'string') : [],
+  };
 }
 
 export function savePrefs(prefs: Prefs): void {

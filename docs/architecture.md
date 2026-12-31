@@ -29,12 +29,13 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 ┌───────────────┴───────────────┐   ┌───────────┴─────────────────────────────┐
 │ src/ui/  (desktop + preview)  │   │ src/mobile/  (Android WebView + preview)│
 │ App.tsx, overview, calibrate, │   │ App.tsx → LiveApp.tsx | SimApp.tsx      │
-│ LiveCalibrate, ColourMeasure, │   │ meter, checks, device, preview, ui      │
-│ ColourReportView, ProfilePanel│   │ native.ts (window.VincentNative bridge) │
-│ displays, LiveDisplays,       │   └───────────▲─────────────────────────────┘
-│ reports, results, settings,   │               │ https://appassets.androidplatform.net
-│ charts, store (localStorage)  │   ┌───────────┴─────────────────────────────┐
-└───────────────▲───────────────┘   │ android/  (Kotlin)                      │
+│ Calibration, Onboarding,      │   │ meter, checks, device, preview, ui      │
+│ PlacementGuide, LiveDisplays, │   │ native.ts (window.VincentNative bridge) │
+│ reports, results, settings,   │   │                                         │
+│ charts, store (localStorage)  │   └───────────▲─────────────────────────────┘
+└───────────────▲───────────────┘               │ https://appassets.androidplatform.net
+                │ window.vincent    ┌───────────┴─────────────────────────────┐
+┌───────────────┴───────────────┐   │ android/  (Kotlin)                      │
                 │ window.vincent    │ MainActivity, VincentBridge,            │
 ┌───────────────┴───────────────┐   │ CaptureEngine, FrameStats, LinkServer,  │
 │ electron/preload.cjs          │   │ VincentLog                              │
@@ -44,7 +45,7 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
                 │ ipcRenderer.invoke / send
 ┌───────────────┴─────────────────────────────────────────────────────────────┐
 │ electron/main.cjs  (Electron main process)                                  │
-│  windows · IPC sender checks · link TCP client · adb forward setup          │
+│  windows · IPC sender checks · link TCP client · Wi-Fi / hotspot discovery  │
 │  patch window + ramp guard (safety/recovery) · display enumeration          │
 │  color-profile.ps1 (Windows Color Management) · display-anchor.ps1 (read)   │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -71,14 +72,15 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 
 ### 1.2 Desktop UI (`src/ui/`)
 
-- `App.tsx` — shell, navigation (Overview, Calibrate, Colour, Displays, Reports, Settings), persisted state (reports, colour reports, anchors, prefs via `store.ts` → `localStorage`), toasts, link polling, live vs preview switch (`window.vincent?.live`), version injected at build time.
-- `overview.tsx` — hero, phone-link controls (live), displays/virtual displays, trust-level explanation, recent sessions.
+- `App.tsx` — shell, navigation (Overview, Calibrate, Colour, Displays, Reports, Settings), persisted state (reports, colour reports, anchors, prefs via `store.ts` → `localStorage`), first-launch onboarding (`Onboarding.tsx`, gated by `prefs.onboarded`), toasts, link polling, live vs preview switch (`window.vincent?.live`), version injected at build time.
+- `Onboarding.tsx` — five-slide first-launch tutorial (welcome, Wi-Fi/hotspot connection, phone placement, measurement run, result) with keyboard navigation, skip and step dots; replayable from Settings.
+- `overview.tsx` — hero, phone-link controls (live; automatic **Find my phone** plus manual phone-address fallback), displays/virtual displays, trust-level explanation, recent sessions.
 - `calibrate.tsx` — **simulated** A/B/C session flow (display → target → anchor → run → result).
-- `LiveCalibrate.tsx` — **live** Level C flow (setup → target → session → result): USB link, display choice, placement guide, session run, ramp-guard errors.
+- `LiveCalibrate.tsx` — **live** Level C flow (setup → target → session → result): Wi-Fi link, display choice, placement guide, session run, ramp-guard errors.
 - `ColourMeasure.tsx` — **live** Level B flow (setup → run → result): display, phone link, anchor discovery/selection, placement, measurement, saving a colour report.
 - `ColourReportView.tsx`, `ProfilePanel.tsx`, `SamplePreview.tsx`, `results.tsx`, `reports.tsx` — report rendering, per-tab detail (accuracy, tone, profile, gates, details), export (JSON, ICC, `.cube`), Windows Color Management install/restore, report history. `SamplePreview.tsx` draws the before/after split picture from `src/assets/sample-scene.jpg` (embedded as a data URL so the canvas stays readable in Electron) and falls back to a painted scene if the photo cannot load.
 - `displays.tsx` / `LiveDisplays.tsx` — virtual hardware (preview) / real displays + log path (live).
-- `PlacementGuide.tsx`, `charts.tsx`, `common.tsx`, `icons.tsx`, `util.ts` — shared presentation and SVG chart/glyph components (no external images).
+- `PlacementGuide.tsx`, `charts.tsx`, `common.tsx`, `icons.tsx`, `util.ts` — shared presentation and SVG chart/glyph components (no external images). `PlacementGuide.tsx` exports the animated placement illustration (phone sliding into position, camera aligned with the screen centre, sight lines and a 5–15 cm cue) shared with the Android UI; CSS animations are disabled under `prefers-reduced-motion`.
 - `settings.tsx` — about, update check (GitHub latest release via `window.vincent.checkUpdate`), repository link, data-on-device controls, diagnostics log path (live), simulator pacing (preview).
 
 ### 1.3 Electron shell (`electron/`)
@@ -86,8 +88,8 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 - `main.cjs` (single main process, ~1000 lines):
   - creates the frameless main window (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) and the full-screen patch window with the same sandbox flags;
   - **IPC sender validation** — all privileged `ipcMain.handle` channels accept calls only from the main window's `webContents`; the patch window may only report `patch-ready`; navigation and new windows are denied (external `http(s)` links open in the OS browser);
-  - **phone link client** — TCP client to `127.0.0.1:8787`, newline-delimited JSON (`hello`, `measure`, `reading`, `error`, `end`, `ping`), pending map keyed by `requestId`, per-request timeouts (25 s measure, 5 s end), 64 KiB receive-buffer cap, stale-socket guards;
-  - **adb setup** — `adb forward --remove tcp:8787`, `adb forward tcp:8787 tcp:8787`, actionable error classification (not found, no device, unauthorized, offline); adb located via `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, `PATH`;
+  - **phone link client** — TCP client to the discovered phone address on port 8787, newline-delimited JSON (`hello`, `measure`, `reading`, `error`, `end`, `ping`), pending map keyed by `requestId`, per-request timeouts (25 s measure, 5 s end), 64 KiB receive-buffer cap, stale-socket guards; remembers the last phone address and accepts a manual address (`linkConnect(host)`);
+  - **Wi-Fi / hotspot discovery** — UDP `vincent-discover` probe broadcast to local subnet broadcast addresses on port 8788 (`dgram`); if no phone answers, a bounded 64-worker TCP probe of port 8787 across local /24 subnets (checking the phone `hello`); no `adb`, no USB debugging and no phone settings are involved;
   - **update check** — `checkForUpdate()` reads the latest GitHub release of `benkhodabandeh/vincentdisplay` with `electronNet.request` and returns the tag and page URL to the renderer (covers both `index.html` and mobile); external `http(s)` links from the UI open in the default browser via `openExternal`;
   - **patch window + ramp guard** — before a patch window opens, the current gamma ramp is saved to a unique `session-ramp-*.bin`, set to identity and confirmed by read-back; on refusal no window opens; restore on close/quit with per-display recovery markers (`ramp-guard-<id>.json`) for crash recovery; `powerSaveBlocker` prevents display sleep while patches are shown; explicit display targets never fall back to the primary display;
   - **Windows Color Management** — copies `color-profile.ps1` out of `app.asar` to `%TEMP%\vincent-color` and runs it via PowerShell 5.1 (`-NoProfile -ExecutionPolicy Bypass`), passing ICC bytes as a validated temp file and optional 768×2-byte ramp; returns structured JSON results;
@@ -99,10 +101,10 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 ### 1.4 Android capture app (`android/`)
 
 - `MainActivity.kt` — `Activity` hosting a `WebView` (JS + DOM storage enabled; file/content access disabled; remote debugging enabled only for debuggable builds) loading `https://appassets.androidplatform.net/assets/www/mobile.html` via `WebViewAssetLoader`; injects `VincentNative`; forwards native events to the page; requests `CAMERA` permission; keeps the screen on during a session; opens external links in the system browser.
-- `VincentBridge.kt` — `@JavascriptInterface` surface (`info`, `capabilities`, `open`, `close`, `measure`, `previewStart/Stop`, `linkStart/Stop`, `linkStatus`, `requestPermission`, `checkUpdate`, `log`, `logPath`, `logTail`) and `handleLinkLine` for phone-side protocol messages; enforces busy/validation/requestId rules; bridge protocol version 1.2.0. `checkUpdate()` fetches the latest GitHub release on a worker thread and emits an `update` event to the page.
+- `VincentBridge.kt` — `@JavascriptInterface` surface (`info`, `capabilities`, `open`, `close`, `measure`, `previewStart/Stop`, `linkStart/Stop`, `linkStatus`, `requestPermission`, `checkUpdate`, `log`, `logPath`, `logTail`) and `handleLinkLine` for phone-side protocol messages; enforces busy/validation/requestId rules; bridge protocol version 1.3.0; supplies device identity/version to the discovery responder and includes local IPv4 `addresses` in `hello` and `linkStatus`. `checkUpdate()` fetches the latest GitHub release on a worker thread and emits an `update` event to the page.
 - `CaptureEngine.kt` (1121 lines) — Camera2 RAW (`RAW_SENSOR`) session, manual exposure/ISO with read-back verification per frame, AWB lock, aberration off, linear tonemap, post-RAW boost 100, stale-result dropping, settle frames, per-patch statistics; optional preview stream on the normal camera mode.
 - `FrameStats.kt` (237 lines) — Bayer-aware centre-circle reading area (2×2 quads fully inside circle), trimmed mean, fractional black level, clipping count, noise/std-error, multi-frame aggregation; tested by `FrameStatsTest` (13 tests).
-- `LinkServer.kt` (175 lines) — loopback TCP server on port 8787, newline-delimited JSON request/reply dispatcher, monotonic generation guard so a stopping server cannot clobber a newer one.
+- `LinkServer.kt` — TCP server bound to `0.0.0.0:8787` (Wi-Fi and hotspot interfaces) plus a UDP discovery responder on 8788; newline-delimited JSON request/reply dispatcher, local IPv4 address enumeration (Wi-Fi/hotspot interfaces first), monotonic generation guard so a stopping server cannot clobber a newer one.
 - `VincentLog.kt` — bounded file logger under the app's external files dir.
 - Build: `android/app/build.gradle.kts` (compileSdk/targetSdk 35, minSdk 29, versionCode 3 / versionName 0.1.0, `isDebuggable = false`, optional release signing from `android/keystore.properties` or `VINCENT_KEYSTORE_*` env vars), `syncWebAssets` Gradle task copies `dist/mobile.html` + `dist/assets/**` into `app/src/main/assets/www` before every build. Gradle wrapper 8.11.1 committed.
 
@@ -117,9 +119,10 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 ### 2.1 Live Level C calibration
 
 ```
-LiveCalibrate (UI)
-  ├─ usbSetup()  ──► main: adb forward tcp:8787 tcp:8787
-  ├─ linkConnect() ─► main: TCP connect → phone hello (caps, bridge version)
+Calibration (UI)
+  ├─ wifiSetup()  ──► main: UDP discovery (8788) → local subnet TCP probe (8787) → TCP connect → phone hello
+  │                     (or linkConnect(host) for the phone address shown in the app)
+  ├─ linkConnect() ─► main: TCP connect to the found/remembered phone address
   ├─ patchOpen(displayId) ─► main: ramp guard (save + identity + read-back)
   │                              └─► patch window (patch.html)
   ├─ runLiveSession(core/live.ts):
@@ -177,19 +180,20 @@ Live tabs: **Meter** (placement, open/close camera, start/stop link, camera prev
 
 | Direction | Type | Key fields | Notes |
 |---|---|---|---|
-| phone → PC | `hello` | `device`, `bridgeVersion`, `capabilities` | sent on connect |
+| phone → PC | `hello` | `device`, `bridgeVersion`, `addresses`, `capabilities` | sent on connect |
+| PC → phone (UDP 8788) | `vincent-discover` | `v` | broadcast probe; phone replies with `vincent-phone` (`port`, `device`, `bridgeVersion`, `sdk`, `addresses`) |
 | PC → phone | `measure` | `patchId`, `requestId`, `label`, `signal[3]`, `exposureMs`, `frames`, `index`, `total` | one outstanding attempt per `requestId` (retry uses a new `requestId`) |
 | phone → PC | `reading` | `requestId`, `patchId`, `mean[3]`, `stdErrorPct`, `noisePct`, `whiteClipPct`, `flags`, `iso`, `colorCorrection`, … | accepted only if `requestId` and `patchId` match the pending attempt |
 | phone → PC | `error` | `requestId`, `patchId`, `code`, `message` | `BUSY`, `BAD_*`, `CLOSED`, … |
 | PC → phone | `end` | `requestId` | closes a run; phone replies `end` echoing `requestId` |
 
-PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure timeout, 5 s end timeout, 6 s connect timeout.
+PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure timeout, 5 s end timeout, 6 s connect timeout, 1.8 s UDP discovery wait, 2.8 s local-subnet scan budget.
 
 ### 3.2 Persistence and files
 
 | Data | Location | Retention |
 |---|---|---|
-| Desktop reports / colour estimates / anchors / prefs | `localStorage` keys `vincent.reports.v1`, `vincent.colourReports.v1`, `vincent.anchors.v1`, `vincent.prefs.v1` | newest 15 reports and 15 colour estimates; anchors unbounded; user-clearable in Settings |
+| Desktop reports / colour estimates / anchors / prefs | `localStorage` keys `vincent.reports.v1`, `vincent.colourReports.v1`, `vincent.anchors.v1`, `vincent.prefs.v1` (`pace`, `onboarded`) | newest 15 reports and 15 colour estimates; anchors unbounded; user-clearable in Settings; `onboarded` suppresses the first-launch tutorial once completed or skipped |
 | Desktop log | `%APPDATA%\Vincent Display\logs\vincent.log` | rotated to `vincent.prev.log` at 2 MB |
 | Ramp recovery | `%APPDATA%\Vincent Display\ramp-guard-<displayId>.json` + `%TEMP%\vincent-color\session-ramp-*.bin` | removed after verified restore |
 | Windows helper scripts | `%TEMP%\vincent-color\color-profile.ps1`, `display-anchor.ps1` | overwritten on each run |
@@ -204,7 +208,7 @@ PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure
 |---|---|---|
 | Electron 37 + Chromium | desktop shell | sandboxed renderers, context isolation; unsigned binary |
 | PowerShell 5.1 + Win32 P/Invoke (`mscms`, `gdi32`, `user32`, registry) | `electron/*.ps1` | Windows-only; scripts run with ExecutionPolicy Bypass from temp; no admin required for per-user ICC/ramp |
-| `adb` (Android platform-tools) | `setupUsbLink()` | external binary; discovered via env/SDK/PATH; USB debugging required |
+| Local network discovery (`dgram` UDP 8788, TCP 8787) | `setupWifiLink()` in `electron/main.cjs`, `LinkServer.kt` | no external binary; phone listens on all interfaces so the PC reaches it over Wi-Fi or a phone hotspot; unauthenticated plain JSON, so use only a trusted network or your own hotspot |
 | Camera2 `RAW_SENSOR` + `MANUAL_SENSOR` | `CaptureEngine.kt` | phone must expose both; UI refuses unsupported cameras |
 | Android WebView + `androidx.webkit` AssetLoader | `MainActivity.kt` | page served on `https://appassets.androidplatform.net`; no cleartext HTTP |
 | React 19 / Vite 6 / TypeScript 5.9 / Vitest 3 | UI + core | build-time only; no runtime network |
@@ -219,7 +223,7 @@ PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure
 - Pure, tested core keeps measurement logic portable and reviewable; live and simulated Level C share semantics (additivity, black subtraction, notes/warnings).
 - Explicit trust levels and explicit failure paths (ramp guard, missing display, unsupported camera, stale replies).
 - Electron renderers are sandboxed; preload exposes a narrow API; privileged IPC is now main-window-only.
-- No network services beyond the loopback phone link; no telemetry.
+- No network services beyond local phone discovery (UDP discovery + LAN TCP phone link); no telemetry.
 
 **Weaknesses / backlog**
 

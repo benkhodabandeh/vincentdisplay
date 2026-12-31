@@ -163,7 +163,7 @@ export function DeviceView({
           Simulated camera. No real sensor is used in this build.
         </p>
         <p>
-          Developed by Benyamin Khodabandeh · Greeni™ AI
+          Developed by Benyamin Khodabandeh
           <br />
           <a href="https://github.com/benkhodabandeh" target="_blank" rel="noreferrer">
             github.com/benkhodabandeh

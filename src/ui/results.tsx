@@ -127,7 +127,7 @@ export function ResultsView({
             {!isDiag && result.target.luminanceReached !== null && (
               <Chip tone="muted">{result.target.luminanceReached.toFixed(0)} cd/m²</Chip>
             )}
-            <Chip tone={result.simulated ? 'muted' : 'info'}>{result.simulated ? 'Simulated session' : 'Live phone · USB link'}</Chip>
+            <Chip tone={result.simulated ? 'muted' : 'info'}>{result.simulated ? 'Simulated session' : 'Live phone · Wi-Fi link'}</Chip>
             {reverted && <Chip tone="warn">Simulated display reverted</Chip>}
           </div>
           <div className={`verdict-badge`}>
@@ -872,7 +872,7 @@ export function ResultsView({
             </Note>
           ) : (
             <Note icon="info">
-              This session ran on the live phone camera over the USB link. The phone returned RAW camera signal and patch IDs; the PC checked the IDs, adapted
+              This session ran on the live phone camera over the Wi-Fi or hotspot link. The phone returned RAW camera signal and patch IDs; the PC checked the IDs, adapted
               the exposure and computed the Level C diagnostic. A phone camera is not a calibrated colorimeter, so this report makes no ΔE, cd/m², white point
               or gamut claims.
             </Note>

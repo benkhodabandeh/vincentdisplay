@@ -2,7 +2,7 @@
  * Live colour-measurement session (Level B estimate).
  *
  * Drives a small set of full-screen colour patches on the display, measures
- * each with the phone over the same USB link as the Level C session, and asks
+ * each with the phone over the same Wi-Fi / hotspot link as the Level C session, and asks
  * `buildColourReport` to fit an anchor-constrained camera→XYZ matrix and
  * validate it on independent patches.
  *
@@ -112,7 +112,7 @@ export async function runColourSession(input: ColourSessionInput): Promise<Colou
 
   const hello = await input.transport.hello();
   if (!hello?.ok) {
-    throw new Error('The phone did not answer the link handshake. Check the USB link and keep the phone app open.');
+    throw new Error('The phone did not answer. Check that both devices are on the same Wi-Fi network (or the phone hotspot) and keep the phone app open.');
   }
   const major = String(hello.bridgeVersion ?? '').split('.')[0];
   if (!/^\d+$/.test(major) || Number(major) !== 1) {

@@ -5,7 +5,8 @@ import { TARGETS } from '../core/session';
 import { VIRTUAL_DISPLAYS } from '../core/simulator';
 import { Chip, DeviceGlyph, Note, Spinner } from './common';
 import { Icon } from './icons';
-import type { ColourReportRecord, ReportRecord } from './store';
+import type { ColourReportRecord, Prefs, ReportRecord } from './store';
+import { dismissTip, isTipDismissed, TipCard } from './Tips';
 import { de2, fmtDateTime } from './util';
 
 type Latest =
@@ -50,6 +51,9 @@ export function Overview({
   colourReports,
   anchorsCount,
   live = false,
+  prefs,
+  onPrefs,
+  onReplayTutorial,
   onStart,
   onOpenDisplays,
   onPickDisplay,
@@ -60,6 +64,9 @@ export function Overview({
   colourReports: ColourReportRecord[];
   anchorsCount: number;
   live?: boolean;
+  prefs: Prefs;
+  onPrefs: (p: Prefs) => void;
+  onReplayTutorial?: () => void;
   onStart: () => void;
   onOpenDisplays: () => void;
   onPickDisplay: (id: string | number) => void;
@@ -69,11 +76,13 @@ export function Overview({
   const latest = latestReport(reports, colourReports);
   const totalReports = reports.length + colourReports.length;
   const api = window.vincent;
+  const homeTipsHidden = isTipDismissed(prefs, 'home-tips');
 
   const [displays, setDisplays] = useState<LiveDisplay[]>([]);
   const [link, setLink] = useState<LinkStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [manualHost, setManualHost] = useState('');
 
   const refresh = useCallback(async () => {
     if (!api || !live) return;
@@ -98,24 +107,17 @@ export function Overview({
     if (!api || busy) return;
     setBusy(true);
     setLinkError(null);
-    const usb = await api.usbSetup();
-    if (!usb.ok) {
-      setBusy(false);
-      setLinkError(usb.error || 'The USB link could not be set up.');
-      await refresh();
-      return;
-    }
-    const res = await api.linkConnect();
+    const found = await api.wifiSetup();
     setBusy(false);
     await refresh();
-    if (!res.ok) setLinkError(res.error || 'The phone did not answer.');
+    if (!found.ok) setLinkError(found.error || 'No phone was found on your network.');
   };
 
-  const connectOnly = async () => {
+  const connectOnly = async (host?: string) => {
     if (!api || busy) return;
     setBusy(true);
     setLinkError(null);
-    const res = await api.linkConnect();
+    const res = await api.linkConnect(host?.trim() || undefined);
     setBusy(false);
     await refresh();
     if (!res.ok) setLinkError(res.error || 'The phone did not answer.');
@@ -130,8 +132,8 @@ export function Overview({
   const heading = live ? (connected ? `${deviceName} is ready.` : 'Connect a phone.') : 'Preview workspace.';
   const lede = live
     ? connected
-      ? 'Start a calibration to measure tone and colour. The phone captures RAW signal; this PC solves the numbers and states what they may claim.'
-      : 'Connect your Android phone over USB to take live readings. Without a phone, the live app cannot measure.'
+      ? 'Start a calibration to check the screen tone and colour. The phone does the measuring; this PC works out the result in plain numbers.'
+      : 'Connect your Android phone over Wi-Fi or a hotspot to take live readings. No cable and no phone settings are needed.'
     : 'Explore the full workflow with simulated displays and a simulated RAW camera. Nothing in this browser preview is a live measurement.';
 
   return (
@@ -169,19 +171,26 @@ export function Overview({
               <h2 id="connect-phone-title" className="card-title">
                 Connect your phone
               </h2>
-              <p>USB cable · USB debugging on · the Vincent app open on the phone.</p>
+              <p>Same Wi-Fi as this PC — or the phone’s hotspot — and the Vincent app open on the phone. No cable, no phone settings.</p>
             </div>
             <Chip tone={busy ? 'gold' : 'muted'} pulse={busy}>
-              {busy ? 'Working…' : 'Not connected'}
+              {busy ? 'Searching…' : 'Not connected'}
             </Chip>
           </div>
-          <div className="row wrap" style={{ gap: 10 }}>
+          <ol className="inline-steps">
+            <li>Connect the phone and this PC to the same Wi-Fi network — or turn on the phone’s mobile hotspot and join it from this PC.</li>
+            <li>Open the Vincent app on the phone, allow the camera, and leave it open on the Meter tab.</li>
+            <li>Press <b>Find my phone</b>. It normally connects in a few seconds.</li>
+          </ol>
+          <div className="row wrap" style={{ gap: 10, marginTop: 14 }}>
             <button type="button" className="btn primary" onClick={() => void setupLink()} disabled={busy}>
-              {busy ? <Spinner /> : <Icon name="phone" />} {busy ? 'Setting up…' : 'Set up USB link'}
+              {busy ? <Spinner /> : <Icon name="phone" />} {busy ? 'Searching for your phone…' : 'Find my phone'}
             </button>
-            <button type="button" className="btn subtle" onClick={() => void connectOnly()} disabled={busy}>
-              <Icon name="refresh" /> Connect phone
-            </button>
+            {link?.host && (
+              <button type="button" className="btn subtle" onClick={() => void connectOnly()} disabled={busy}>
+                <Icon name="refresh" /> Reconnect to {link.host}
+              </button>
+            )}
             <button type="button" className="btn ghost sm" onClick={() => void refresh()}>
               Refresh
             </button>
@@ -194,17 +203,105 @@ export function Overview({
             </div>
           )}
           <details className="disclosure-inline">
-            <summary>How to enable USB debugging</summary>
+            <summary>Phone not found? Try these first</summary>
             <ol>
-              <li>Connect the phone with a USB cable and unlock it.</li>
+              <li>Wait a few seconds and press <b>Find my phone</b> again.</li>
+              <li>Check the phone is on Wi-Fi (not mobile data only) and both devices show the same network name. Guest Wi-Fi often blocks devices from seeing each other.</li>
+              <li>Turn off any VPN on the PC or phone for the session.</li>
+              <li>No Wi-Fi network? Turn on the phone’s mobile hotspot, connect this PC to it, then press <b>Find my phone</b>.</li>
               <li>
-                Settings → About phone → tap <b>Build number</b> 7 times, then turn on <b>USB debugging</b> in Developer options.
+                You can also type the address shown in the Vincent app on the phone (for example <span className="mono">192.168.1.23</span>).
               </li>
-              <li>Choose File transfer in the USB notification and allow this computer's debugging prompt.</li>
-              <li>Open the Vincent app on the phone, then press Set up USB link above.</li>
             </ol>
+            <div className="link-manual">
+              <label htmlFor="home-phone-address">Phone address</label>
+              <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                <input
+                  id="home-phone-address"
+                  className="text-input"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="e.g. 192.168.1.23"
+                  value={manualHost}
+                  onChange={(e) => setManualHost(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void connectOnly(manualHost);
+                    }
+                  }}
+                />
+                <button type="button" className="btn subtle" onClick={() => void connectOnly(manualHost)} disabled={busy || !manualHost.trim()}>
+                  Connect
+                </button>
+              </div>
+            </div>
           </details>
         </section>
+      )}
+
+      {!homeTipsHidden && (
+        <section className="card pad home-tips-card" aria-labelledby="home-tips-title">
+          <div className="panel-head">
+            <div>
+              <div className="overline">Guidance</div>
+              <h2 id="home-tips-title" className="card-title">
+                {live ? 'Three tips to get a good result' : 'Three tips for this preview'}
+              </h2>
+            </div>
+            <button type="button" className="btn ghost sm" onClick={() => dismissTip(prefs, onPrefs, 'home-tips')}>
+              Hide tips
+            </button>
+          </div>
+          <div className="tips-grid">
+            {live ? (
+              <>
+                <TipCard icon="target" title="Where to start">
+                  Connect your phone above, then press <b>Calibration</b>. Setup walks you through display, phone, placement and output format one step at a time.
+                </TipCard>
+                <TipCard icon="phone" title="During the measurement">
+                  Dim the room, keep glare off the screen and rest the phone still. Don’t move the mouse until the patch window closes.
+                </TipCard>
+                <TipCard icon="check" title="Switch on the correction">
+                  After the run, press <b>Set in Windows Color Management</b>. The result guide shows whether the correction is active and lets you verify it.
+                </TipCard>
+              </>
+            ) : (
+              <>
+                <TipCard icon="play" title="Try the workflow">
+                  Pick a virtual display below or press <b>Try a simulated session</b>. The simulator runs the same solver and report pipeline as the desktop app.
+                </TipCard>
+                <TipCard icon="report" title="Reports save automatically">
+                  Every session is kept in <b>Reports</b> with its trust level, checks and charts. Nothing leaves this computer.
+                </TipCard>
+                <TipCard icon="sparkle" title="See the tour again">
+                  Short on time? You can{' '}
+                  {onReplayTutorial ? (
+                    <button type="button" className="link-inline" onClick={onReplayTutorial}>
+                      replay the tour
+                    </button>
+                  ) : (
+                    'replay the tour'
+                  )}{' '}
+                  from here or from <b>Settings</b>.
+                </TipCard>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+      {homeTipsHidden && (
+        <div style={{ marginBottom: 14 }}>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => onPrefs({ ...prefs, dismissedTips: (prefs.dismissedTips ?? []).filter((id) => id !== 'home-tips') })}
+          >
+            <Icon name="sparkle" /> Show quick tips
+          </button>
+        </div>
       )}
 
       <div className="home-grid">
@@ -237,9 +334,9 @@ export function Overview({
                     </dd>
                   </div>
                   <div>
-                    <dt>Bridge</dt>
+                    <dt>Connection</dt>
                     <dd>
-                      v{hello.bridgeVersion ?? '—'} · port {link?.port ?? 8787}
+                      Wi-Fi · {link?.host ?? 'connected'} : {link?.port ?? 8787} · bridge v{hello.bridgeVersion ?? '—'}
                     </dd>
                   </div>
                 </dl>
@@ -254,8 +351,8 @@ export function Overview({
               </>
             ) : (
               <p className="panel-copy">
-                Plug in the phone, keep the Vincent app open on its Meter tab, then use <b>Set up USB link</b> above. The phone sends RAW readings only; it never
-                claims colour accuracy.
+                Put the phone on the same Wi-Fi network (or this PC on the phone’s hotspot), keep the Vincent app open on its Meter tab, then press{' '}
+                <b>Find my phone</b> above. The phone sends RAW readings only; it never claims colour accuracy.
               </p>
             )
           ) : (

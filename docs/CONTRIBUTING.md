@@ -1,7 +1,6 @@
 # Contributing and Build Guide
 
-Vincent Display 0.1.0 — developed by Benyamin Khodabandeh under the Greeni™ AI
-team.
+Vincent Display 0.1.0 — developed by Benyamin Khodabandeh.
 
 Read [measurement-validation.md](measurement-validation.md) and
 [tested-hardware.md](tested-hardware.md) first. They explain what the tool may
@@ -36,7 +35,7 @@ claim and which hardware has actually been tested.
 | JDK 17+ | Android build | Temurin 21 |
 | Android SDK platform 35, build-tools 35.0.0 | Android build | 35.0.0 |
 | Gradle | Android build | Wrapper pinned to 8.11.1 |
-| `adb` (Android platform-tools) | Live phone sessions only | Any recent version |
+| Wi-Fi or mobile hotspot | Live phone sessions | Phone and PC on the same network. No `adb`, USB cable or phone settings needed. |
 
 Point the Android build at your SDK in `android/local.properties` (gitignored):
 
@@ -140,18 +139,22 @@ Get-Content "$env:APPDATA\Vincent Display\logs\vincent.log" -Tail 20
 
 ## Live test with a phone and a PC
 
-You need a RAW-capable Android phone, USB debugging and a display you are
-allowed to test. A spare or secondary display is safest.
+You need a RAW-capable Android phone, a Wi-Fi network (or the phone's mobile
+hotspot) and a display you are allowed to test. A spare or secondary display is
+safest. No USB debugging or `adb` is needed.
 
 1. Build and install the app: `npm run build`, then
-   `cd android && .\gradlew.bat assembleRelease` and
-   `adb install -r app\build\outputs\apk\release\app-release.apk`. Grant camera
-   permission.
+   `cd android && .\gradlew.bat assembleRelease`. Copy
+   `app\build\outputs\apk\release\app-release.apk` to the phone (USB file
+   transfer, cloud drive or a message to yourself), open it on the phone and
+   allow installing from that app. Grant camera permission. (If you already use
+   `adb`, `adb install -r ...` also works, but it is not required.)
 2. Open the Vincent app on the phone and keep it on the **Meter** tab.
-3. Connect the phone by USB. On the PC, `adb devices` should show the phone as
-   `device`.
-4. Start the desktop app and press **Set up USB link** on Home. Check the
-   camera and bridge line.
+3. Join the phone and the PC to the same Wi-Fi network — or turn on the phone's
+   mobile hotspot and connect the PC to it. Turn off any VPN for the session.
+4. Start the desktop app and press **Find my phone** on Home. Check the camera
+   and bridge line. If discovery fails, the app also accepts the phone address
+   shown on the phone's Meter tab.
 5. **Level C:** press **Calibration**, pick the display under test, pick a
    target, confirm phone placement and start. The patch window fills the
    target display and the gamma ramp is saved, set to identity and read back.
@@ -168,9 +171,9 @@ allowed to test. A spare or secondary display is safest.
 
 | Symptom | Likely cause and fix |
 |---|---|
-| `adb` not found | Install Android platform-tools, add `adb` to `PATH` or set `VINCENT_ADB`. |
-| Phone shows `unauthorized` or `offline` | Unlock the phone, accept the USB debugging prompt, choose File transfer, replug. |
-| Link connection refused or timeout | Keep the Vincent app open on the Meter tab; run **Set up USB link** again; check nothing else uses port 8787. |
+| Phone not found | Check both devices are on the same Wi-Fi name (not a guest network), the phone is on Wi-Fi rather than mobile data only, and VPNs are off. Press **Find my phone** again, or type the address shown in the phone app's Meter tab. |
+| Link connection refused or timeout | Keep the Vincent app open on the Meter tab; press **Find my phone** again; check the Windows firewall allows ports 8787/TCP and 8788/UDP; check nothing else uses port 8787. If the Wi-Fi isolates clients, use the phone's mobile hotspot. |
+| Phone address keeps changing | The router gives the phone a new address. Press **Find my phone**, or reserve a fixed address for the phone in the router. |
 | "This camera cannot take meter readings" | The phone lacks `RAW_SENSOR` or `MANUAL_SENSOR`. Use a supported phone. |
 | Ramp-guard refusal | Windows refused the identity ramp or its read-back. Close other colour tools (f.lux, Night Light, vendor utilities), turn off HDR/ACM, retry. |
 | Release APK is unsigned | No `keystore.properties` or `VINCENT_KEYSTORE_*` variables found. Configure signing. |
@@ -183,6 +186,7 @@ allowed to test. A spare or secondary display is safest.
 |---|---|---|
 | Colour science, measurement maths | `src/core/color.ts`, `camera-colour.ts`, `live.ts`, `colour-session.ts`, `session.ts`, `profile.ts` | Unit tests in matching `*.test.ts`; keep gate logic intact; update `docs/measurement-validation.md` |
 | Desktop UI | `src/ui/*.tsx`, `store.ts` | No DOM test harness yet; check wording and run the browser preview |
+| Onboarding, tutorial replay, placement animation | `src/ui/Onboarding.tsx`, `src/ui/PlacementGuide.tsx`, `src/ui/store.ts`, `src/styles.css`, `src/mobile/mobile.css` | Clear `localStorage` (`vincent.prefs.v1`) to see first launch again; check with `prefers-reduced-motion` |
 | Electron main, IPC, link client | `electron/main.cjs`, `preload.cjs`, `src/types.d.ts` | `node --check electron/main.cjs electron/preload.cjs`; smoke-launch the app |
 | Windows helper scripts | `electron/color-profile.ps1`, `display-anchor.ps1` | PowerShell parse check; test on a spare display; never fall back to the primary display |
 | Android capture | `android/app/src/main/java/com/benkhodabandeh/vincent/*.kt` | JVM tests for pure logic (`FrameStatsTest`); Gradle build; device test |
@@ -192,8 +196,12 @@ allowed to test. A spare or secondary display is safest.
 
 ### Phone link notes
 
-- The PC accepts bridge major version `1` (currently 1.2.0). A major bump
+- The PC accepts bridge major version `1` (currently 1.3.0). A major bump
   breaks compatibility with older phone builds.
+- The phone listens on all interfaces on TCP 8787 and answers UDP discovery
+  probes on 8788 with its name and local IPv4 addresses. The PC broadcasts to
+  the local subnet broadcasts, then falls back to probing port 8787 across the
+  local /24 subnet, then accepts a manually entered address.
 - Every `measure` needs a unique `requestId` and `patchId`; the phone echoes
   both in `reading` and `error`, and in `end`.
 - Keep numeric validation and the 64 KiB receive limit on the PC, and the
@@ -217,8 +225,9 @@ on every push and pull request to `main`.
 - No UI or instrumentation tests, no lint script and no coverage report.
 - No reference-instrument validation; only one phone and one display tested.
 - Android release build is not minified (R8 off).
-- The phone link is unauthenticated and plain JSON; it relies on the USB
-  loopback boundary. See [SECURITY.md](../SECURITY.md).
+- The phone link is unauthenticated and plain JSON; it relies on the local
+  network boundary (a trusted Wi-Fi network or your own phone hotspot). See
+  [SECURITY.md](../SECURITY.md).
 - No installer, no auto-update; the update check only reports a newer release.
 - Large single files (`electron/main.cjs`, `CaptureEngine.kt`,
   `src/core/session.ts`) could be split for easier review.

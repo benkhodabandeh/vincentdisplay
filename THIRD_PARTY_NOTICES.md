@@ -1,9 +1,8 @@
 # Third-Party Notices
 
-Vincent Display is developed by Benyamin Khodabandeh under the Greeni™ AI
-team. This file lists the third-party components included in or distributed
-with the product and their licence notices. It does not limit the rights
-granted by those licences.
+Vincent Display is developed by Benyamin Khodabandeh. This file lists the
+third-party components included in or distributed with the product and their
+licence notices. It does not limit the rights granted by those licences.
 
 ## MIT-licensed components
 

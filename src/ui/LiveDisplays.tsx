@@ -94,15 +94,15 @@ export function LiveDisplays({ onPickDisplay }: { onPickDisplay: (id: number) =>
         ))}
       </section>
 
-      <SectionTitle title="Measurement phone" hint="RAW_SENSOR · manual settings locked · USB link" />
+      <SectionTitle title="Measurement phone" hint="RAW_SENSOR · manual settings locked · Wi-Fi link" />
       <section className="card pad">
         <div className="panel-head">
           <div>
             <h3>{connected ? hello?.device ?? 'Phone' : 'No phone connected'}</h3>
             <p>
               {connected
-                ? `Android SDK ${hello?.sdk ?? '—'} · bridge v${hello?.bridgeVersion ?? '—'} · link port ${link?.port ?? 8787}`
-                : 'Connect the phone with a USB cable, keep the Vincent app open, then press "Set up USB link" on the session page.'}
+                ? `${link?.host ? `Phone address ${link.host} · ` : ''}Android SDK ${hello?.sdk ?? '—'} · bridge v${hello?.bridgeVersion ?? '—'} · port ${link?.port ?? 8787}`
+                : 'Keep the phone and this PC on the same Wi-Fi network (or the phone hotspot), keep the Vincent app open, then press "Find my phone" on the Home or calibration page.'}
             </p>
           </div>
           <Chip tone={connected ? 'ok' : 'muted'} pulse={connected}>

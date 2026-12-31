@@ -20,11 +20,13 @@ declare global {
       live?: boolean;
       windowAction: (action: 'minimize' | 'maximize' | 'close') => void;
       linkStatus: () => Promise<import('./core/live').LinkStatus>;
-      usbSetup: () => Promise<import('./core/live').UsbSetupResult>;
-      linkConnect: () => Promise<import('./core/live').LinkConnectResult>;
+      /** Find a phone on the same Wi-Fi network or phone hotspot and connect. */
+      wifiSetup: () => Promise<import('./core/live').WifiSetupResult>;
+      /** Connect to a phone address (the address shown in the phone app). */
+      linkConnect: (host?: string) => Promise<import('./core/live').LinkConnectResult>;
       linkMeasure: (msg: import('./core/live').LiveMeasureCommand) => Promise<import('./core/live').LiveReply>;
       linkEnd: () => Promise<{ ok: boolean }>;
-      linkDisconnect: () => Promise<void>;
+      linkDisconnect: () => Promise<import('./core/live').LinkStatus | void>;
       getDisplays: () => Promise<import('./core/live').LiveDisplay[]>;
       /** Read-only EDID + factory ICC discovery for the colour anchor. */
       getDisplayAnchor: () => Promise<import('./core/display-anchor').AnchorDiscovery>;

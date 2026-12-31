@@ -10,14 +10,12 @@ import {
   type LiveHello,
   type LiveProgress,
   type LiveTransport,
-  type UsbSetupResult,
+  type WifiSetupResult,
 } from '../core/live';
 import {
   buildCalibrationRecord,
   buildVerificationReport,
-  calibratedBaseName,
   calibrationTargetChoices,
-  targetCurveLabel,
   xyText,
   type CalibrationRecord,
   type VerificationReport,
@@ -26,13 +24,45 @@ import { TARGETS } from '../core/session';
 import { Chip, Note, SelectDot, Spinner } from './common';
 import { CalibrationPanel } from './CalibrationPanel';
 import { ColourReportView } from './ColourReportView';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { PlacementGuide } from './PlacementGuide';
-import { latestCalibrationFor } from './store';
+import { latestCalibrationFor, type Prefs } from './store';
+import { DismissibleTip } from './Tips';
 import { cssRgb, fmtDateTime, sleep } from './util';
 
 type Step = 'setup' | 'run' | 'result' | 'verify';
 type Mode = 'calibrate' | 'verify';
+type SetupStep = 'display' | 'phone' | 'place' | 'output';
+
+const SETUP_STEPS: Array<{ id: SetupStep; label: string }> = [
+  { id: 'display', label: 'Display' },
+  { id: 'phone', label: 'Phone' },
+  { id: 'place', label: 'Place' },
+  { id: 'output', label: 'Output' },
+];
+
+const SETUP_TIPS: Record<SetupStep, { icon: IconName; title: string; body: string }> = {
+  display: {
+    icon: 'monitor',
+    title: 'Not sure which screen?',
+    body: 'Pick the display you are looking at. Patches open full screen on that display only.',
+  },
+  phone: {
+    icon: 'phone',
+    title: 'Phone not showing up?',
+    body: 'Both devices need the same Wi-Fi network name — guest Wi-Fi often blocks them. Turn off VPNs, or type the phone address shown in the Vincent app.',
+  },
+  place: {
+    icon: 'sun',
+    title: 'Avoid glare',
+    body: 'Dim room lights and keep reflections off the screen while the patches run. Rest the phone on something steady.',
+  },
+  output: {
+    icon: 'sparkle',
+    title: 'You can change this later',
+    body: 'The measurement is saved. Pick any output format now and switch to another one from the result without measuring again.',
+  },
+};
 
 const TARGET_CHOICES = calibrationTargetChoices();
 const PASSES = 2;
@@ -56,20 +86,26 @@ export function Calibration({
   onCalibration,
   presetDisplayId,
   onPresetUsed,
+  prefs,
+  onPrefs,
   notify,
 }: {
   calibrations: CalibrationRecord[];
   onCalibration: (record: CalibrationRecord) => void;
   presetDisplayId?: number | null;
   onPresetUsed?: () => void;
+  prefs: Prefs;
+  onPrefs: (p: Prefs) => void;
   notify: (msg: string, tone?: 'ok' | 'bad' | 'info') => void;
 }) {
   const [step, setStep] = useState<Step>('setup');
+  const [setupStep, setSetupStep] = useState<SetupStep>('display');
   const [displays, setDisplays] = useState<LiveDisplay[]>([]);
   const [displayId, setDisplayId] = useState<number | null>(null);
   const [link, setLink] = useState<LinkStatus | null>(null);
-  const [linkBusy, setLinkBusy] = useState<'usb' | 'connect' | null>(null);
+  const [linkBusy, setLinkBusy] = useState<'find' | 'connect' | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [manualHost, setManualHost] = useState('');
   const [anchor, setAnchor] = useState<DisplayAnchor | null>(null);
   const [anchorInfo, setAnchorInfo] = useState<string | null>(null);
   const [anchorLoading, setAnchorLoading] = useState(false);
@@ -158,6 +194,7 @@ export function Calibration({
   useEffect(() => {
     if (presetDisplayId == null) return;
     setDisplayId(presetDisplayId);
+    setSetupStep('display');
     setStep('setup');
     onPresetUsed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,41 +210,45 @@ export function Calibration({
   const caps = hello?.capabilities ?? {};
   const connected = Boolean(link?.connected && hello);
   const rawOk = Boolean(caps.rawSupported && caps.manualSensor);
-  const ready = Boolean(display && anchor && connected && rawOk);
+  const phoneReady = connected && rawOk;
+  const ready = Boolean(display && anchor && phoneReady);
   const canStart = ready && placed && Boolean(target);
   const baseline = display ? latestCalibrationFor(calibrations, String(display.id), display.label) : null;
+  const canVerify = ready && placed && Boolean(target);
+  const verifyHint = !display
+    ? 'Pick a display in setup first.'
+    : anchorLoading || !anchor
+      ? 'The display anchor is still loading.'
+      : !connected
+        ? 'Reconnect the phone in setup, then run verification.'
+        : !rawOk
+          ? 'This phone camera cannot take readings.'
+          : !placed
+            ? 'Confirm the phone is in place in setup first.'
+            : '';
 
   const setupLink = async () => {
     const api = window.vincent;
     if (!api || linkBusy) return;
-    setLinkBusy('usb');
+    setLinkBusy('find');
     setLinkError(null);
-    const usb: UsbSetupResult = await api.usbSetup();
-    if (!usb.ok) {
-      setLinkBusy(null);
-      setLinkError(usb.error || 'The USB link could not be set up.');
-      await refreshLink();
-      notify('USB link setup failed.', 'bad');
-      return;
-    }
-    setLinkBusy('connect');
-    const res = await api.linkConnect();
+    const found: WifiSetupResult = await api.wifiSetup();
     setLinkBusy(null);
     await refreshLink();
-    if (!res.ok) {
-      setLinkError(res.error || 'The phone did not answer.');
-      notify('The phone did not answer.', 'bad');
+    if (!found.ok) {
+      setLinkError(found.error || 'No phone was found on your network.');
+      notify('No phone found.', 'bad');
       return;
     }
-    notify(`Phone connected: ${res.hello?.device ?? 'phone'}`, 'ok');
+    notify(`Phone connected: ${found.hello?.device ?? 'phone'}`, 'ok');
   };
 
-  const connectOnly = async () => {
+  const connectOnly = async (host?: string) => {
     const api = window.vincent;
     if (!api || linkBusy) return;
     setLinkBusy('connect');
     setLinkError(null);
-    const res = await api.linkConnect();
+    const res = await api.linkConnect(host?.trim() || undefined);
     setLinkBusy(null);
     await refreshLink();
     if (!res.ok) {
@@ -256,7 +297,7 @@ export function Calibration({
           const status = await api.linkStatus();
           if (status.connected && status.hello) return status.hello;
           const res = await api.linkConnect();
-          if (!res.ok || !res.hello) throw new Error(res.error || 'The phone did not answer. Check the USB link and try again.');
+          if (!res.ok || !res.hello) throw new Error(res.error || 'The phone did not answer. Check the Wi-Fi or hotspot connection and try again.');
           return res.hello;
         },
         request: (msg) => api.linkMeasure(msg),
@@ -371,93 +412,64 @@ export function Calibration({
     setError(null);
     setRampNote(null);
     setRun(BLANK_RUN);
+    setMode('calibrate');
+    setSetupStep('display');
     setStep('setup');
     void refreshLink();
+  };
+
+  const openSetupStep = (id: SetupStep) => {
+    setSetupStep(id);
+    document.getElementById('vd-content')?.scrollTo({ top: 0 });
+  };
+
+  const openVerifySetup = () => {
+    setMode('verify');
+    if (baseline) setTargetId(baseline.targetId);
+    openSetupStep(!display ? 'display' : !phoneReady ? 'phone' : !placed ? 'place' : 'output');
+    setStep('setup');
+  };
+
+  const verifyNow = () => {
+    if (!canVerify) {
+      openVerifySetup();
+      return;
+    }
+    setMode('verify');
+    if (baseline) setTargetId(baseline.targetId);
+    void start('verify');
+  };
+
+  const openSavedRecord = (rec: CalibrationRecord) => {
+    setRecord(rec);
+    setStep('result');
   };
 
   /* ------------------------------------------------------------ */
   /* Calibration result                                            */
   /* ------------------------------------------------------------ */
   if (step === 'result' && record) {
-    const diag = record.tone.diagnostic;
+    const anchorChip =
+      anchor?.source === 'assumed'
+        ? { label: 'Assumed sRGB anchor', tone: 'warn' as const }
+        : anchor?.nominal
+          ? { label: 'EDID · nominal', tone: 'warn' as const }
+          : { label: 'Factory ICC anchor', tone: 'muted' as const };
     return (
-      <div className="page">
-        <div className="page-head">
-          <div>
-            <div className="eyebrow">Calibration · tone + colour</div>
-            <h1 className="display">
-              Calibration <em>saved.</em>
-            </h1>
-            <p className="lede">
-              {record.displayName} · measured through {hello?.device ?? 'the phone'} · {record.anchorLabel}
-            </p>
-          </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <Chip tone="info">Tone + colour</Chip>
-            {anchor?.source === 'assumed' ? (
-              <Chip tone="warn">Assumed sRGB anchor</Chip>
-            ) : (
-              <Chip tone="muted">{anchor?.nominal ? 'EDID · nominal' : 'Factory ICC anchor'}</Chip>
-            )}
-            <Chip tone={record.colour?.trusted ? 'ok' : 'warn'}>{record.colour?.trusted ? 'Colour validated' : 'Colour not validated'}</Chip>
-          </div>
-        </div>
-
-        <div className="stack" style={{ gap: 18 }}>
-          {diag && (
-            <section className="grid-4">
-              <div className="card metric">
-                <div className="k">Measured gamma</div>
-                <div className="v small">{diag.measuredGamma.toFixed(2)}</div>
-                <div className="delta">target {targetCurveLabel(record.tone.target as { curve: 'srgb' | 'gamma' | 'bt1886'; gamma: number })}</div>
-              </div>
-              <div className="card metric">
-                <div className="k">Tone deviation</div>
-                <div className="v small">{diag.maxDevPct.toFixed(1)}%</div>
-                <div className="delta">largest deviation from the target curve</div>
-              </div>
-              <div className="card metric">
-                <div className="k">White point · measured xy</div>
-                <div className="v small">{record.colour ? xyText(record.colour.white.xy) : '—'}</div>
-                <div className="delta">{record.colour ? `CCT ${record.colour.white.cct.toFixed(0)} K` : 'not measured'}</div>
-              </div>
-              <div className="card metric">
-                <div className="k">Channel balance · 50%</div>
-                <div className="v small">
-                  {(diag.channelBalance.rg * 100).toFixed(1)} / {(diag.channelBalance.bg * 100).toFixed(1)}
-                </div>
-                <div className="delta">R/G · B/G</div>
-              </div>
-            </section>
-          )}
-
-          <CalibrationPanel record={record} notify={notify} />
-
-          <section className="card pad">
-            <div className="panel-head">
-              <div>
-                <h3>Verify the result</h3>
-                <p>After you set the profile in Windows, turn it on and run the verification. It measures the display through the applied profile.</p>
-              </div>
-            </div>
-            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-              <button className="btn primary" onClick={() => setStep('setup')}>
-                <Icon name="shield" /> Verify current profile
-              </button>
-              <button className="btn subtle" onClick={reset}>
-                <Icon name="plus" /> New calibration
-              </button>
-            </div>
-          </section>
-
-          {record.colour && <ColourReportView report={record.colour} />}
-          {rampNote && (
-            <Note tone="warn" icon="alert">
-              {rampNote}
-            </Note>
-          )}
-        </div>
-      </div>
+      <CalibrationPanel
+        record={record}
+        phoneName={hello?.device ?? 'the phone'}
+        anchorChip={anchorChip}
+        prefs={prefs}
+        onPrefs={onPrefs}
+        notify={notify}
+        canVerify={canVerify}
+        verifyHint={verifyHint}
+        onVerifyNow={verifyNow}
+        onOpenSetup={openVerifySetup}
+        onNewCalibration={reset}
+        rampNote={rampNote}
+      />
     );
   }
 
@@ -560,7 +572,17 @@ export function Calibration({
             )}
           </section>
 
-          {colour && <ColourReportView report={colour} />}
+          {colour && (
+            <details className="disclosure card result-details">
+              <summary>
+                <span>Full colour estimate (advanced)</span>
+                <span className="disclosure-hint">Level B · camera + factory profile</span>
+              </summary>
+              <div className="result-details-body">
+                <ColourReportView report={colour} />
+              </div>
+            </details>
+          )}
 
           <section className="card pad">
             <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
@@ -601,7 +623,7 @@ export function Calibration({
               Hold <em>still.</em>
             </h1>
             <p className="lede">
-              {display?.label ?? 'Display'} → {target?.name ?? 'target'} · {hello?.device ?? 'phone'} over USB · {mode === 'verify' ? 'through the applied profile' : 'tone + colour'}
+              {display?.label ?? 'Display'} → {target?.name ?? 'target'} · {hello?.device ?? 'phone'} over Wi-Fi{link?.host ? ` (${link.host})` : ''} · {mode === 'verify' ? 'through the applied profile' : 'tone + colour'}
             </p>
           </div>
           <Chip tone="gold" pulse>
@@ -695,339 +717,477 @@ export function Calibration({
   }
 
   /* ------------------------------------------------------------ */
-  /* Setup view                                                    */
+  /* Setup wizard                                                  */
   /* ------------------------------------------------------------ */
-  const stepReason = !display
-    ? 'Pick a display to continue.'
-    : anchorLoading || !anchor
-      ? 'Reading the display anchor…'
-      : !connected
-        ? 'Connect the phone to continue.'
-        : !rawOk
-          ? 'This phone has no usable RAW camera.'
-          : !placed
+  const setupIdx = SETUP_STEPS.findIndex((s) => s.id === setupStep);
+  const setupUnlocked = (id: SetupStep) => {
+    if (id === 'display') return true;
+    if (id === 'phone') return Boolean(display);
+    if (id === 'place') return Boolean(display) && phoneReady;
+    return Boolean(display) && phoneReady && placed;
+  };
+  const canAdvance =
+    setupStep === 'display' ? Boolean(display) : setupStep === 'phone' ? phoneReady : setupStep === 'place' ? placed : false;
+  const setupHint =
+    setupStep === 'display'
+      ? !display
+        ? 'Pick a display to continue.'
+        : ''
+      : setupStep === 'phone'
+        ? !connected
+          ? 'Connect the phone to continue.'
+          : !rawOk
+            ? 'This phone has no usable RAW camera.'
+            : ''
+        : setupStep === 'place'
+          ? !placed
             ? 'Confirm the phone placement to continue.'
-            : !target
-              ? 'Pick an output format to continue.'
-              : '';
+            : ''
+          : !display
+            ? 'Pick a display to continue.'
+            : anchorLoading || !anchor
+              ? 'Reading the display anchor…'
+              : !connected
+                ? 'Connect the phone to continue.'
+                : !rawOk
+                  ? 'This phone has no usable RAW camera.'
+                  : !placed
+                    ? 'Confirm the phone placement to continue.'
+                    : !target
+                      ? 'Pick an output format to continue.'
+                      : '';
+
+  const anchorStatusChip = anchorLoading ? (
+    <Chip tone="muted">Reading anchor…</Chip>
+  ) : anchor ? (
+    <Chip tone={anchor.source === 'assumed' ? 'warn' : anchor.nominal ? 'warn' : 'ok'}>
+      {anchor.source === 'assumed'
+        ? 'Assumed sRGB · no factory profile'
+        : anchor.nominal
+          ? 'EDID only · nominal'
+          : anchor.source === 'icc+edid'
+            ? 'Factory ICC + EDID'
+            : 'Factory ICC'}
+    </Chip>
+  ) : (
+    <Chip tone="bad">No anchor</Chip>
+  );
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Calibration · tone + colour</div>
+          <div className="eyebrow">Calibration · setup</div>
           <h1 className="display">
-            Calibrate the <em>display.</em>
+            Set up the <em>calibration.</em>
           </h1>
-          <p className="lede">
-            One session measures the tone curve and the colour of the display, then builds a corrected profile for the output format you choose (for example sRGB gamma 2.2
-            or DCI-P3 gamma 2.4). A factory profile is optional.
-          </p>
+          <p className="lede">Four quick checks, then the phone measures your screen and builds a corrected profile.</p>
         </div>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-          <Chip tone="info">Tone + colour</Chip>
-          <Chip tone="muted">Estimate · not a colorimeter</Chip>
+        <div className="steps" role="tablist" aria-label="Setup steps">
+          {SETUP_STEPS.map((s, i) => {
+            const unlocked = setupUnlocked(s.id);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                role="tab"
+                aria-selected={setupStep === s.id}
+                disabled={!unlocked}
+                className={`step-pill ${i === setupIdx ? 'active' : i < setupIdx ? 'done' : ''}`}
+                onClick={() => unlocked && openSetupStep(s.id)}
+              >
+                <span className="n">{i < setupIdx ? <Icon name="check" width={10} height={10} strokeWidth={2.6} /> : i + 1}</span>
+                {s.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {error && (
-        <div style={{ marginBottom: 16 }}>
-          <Note tone="bad" icon="alert">
-            {error}
-          </Note>
-        </div>
-      )}
-
-      <div className="stack setup-stack">
-        <section className="card pad">
-          <div className="panel-head">
-            <div>
-              <div className="overline">Step 1</div>
-              <h3>Display & anchor</h3>
-              <p>Patches fill the chosen display. A factory ICC profile or EDID is used when Windows has one; it is not required.</p>
-            </div>
-            <Chip tone={anchorLoading ? 'muted' : anchor ? (anchor.source === 'assumed' ? 'warn' : anchor.nominal ? 'warn' : 'ok') : 'bad'}>
-              {anchorLoading
-                ? 'Reading anchor…'
-                : anchor
-                  ? anchor.source === 'assumed'
-                    ? 'Assumed sRGB · no factory profile'
-                    : anchor.nominal
-                      ? 'EDID only · nominal'
-                      : anchor.source === 'icc+edid'
-                        ? 'Factory ICC + EDID'
-                        : 'Factory ICC'
-                  : 'No anchor'}
-            </Chip>
-          </div>
-
-          {displays.length === 0 ? (
-            <Note tone="warn" icon="alert">
-              No display was found. Close the app and open it again.
+      <div className="wizard-grid">
+        <div className="wizard-main">
+          {error && (
+            <Note tone="bad" icon="alert">
+              {error}
             </Note>
-          ) : (
-            <div className="choose-grid">
-              {displays.map((d) => (
-                <button type="button" key={d.id} className={`choice ${d.id === displayId ? 'selected' : ''}`} onClick={() => setDisplayId(d.id)}>
-                  <div className="title">
-                    <span>{d.label}</span>
-                    <SelectDot on={d.id === displayId} />
-                  </div>
-                  <div className="desc">
-                    {d.width} × {d.height} px · {d.refreshRate || '—'} Hz · {d.colorDepth || '—'}-bit
-                  </div>
-                  <div className="tags">
-                    <Chip tone={d.id === displayId ? 'gold' : 'muted'}>{d.primary ? 'Primary' : 'Secondary'}</Chip>
-                    <Chip tone="muted">Scale {Math.round(d.scaleFactor * 100)}%</Chip>
-                  </div>
-                </button>
-              ))}
-            </div>
           )}
 
-          <div className="divider" />
-
-          <div className="subhead">
-            <h4>Display anchor</h4>
-            <button type="button" className="btn ghost sm" onClick={() => void loadAnchor()} disabled={anchorLoading}>
-              <Icon name="refresh" /> Re-read anchor
-            </button>
-          </div>
-
-          {anchorLoading && (
-            <div className="row" style={{ gap: 10, color: 'var(--text-3)', fontSize: 13 }}>
-              <Spinner /> Reading EDID and factory ICC profiles…
-            </div>
-          )}
-
-          {!anchorLoading && anchor && (
-            <>
-              <div className="anchor-summary">
-                <span className="anchor-source">{anchor.sourceLabel}</span>
-                {anchor.source !== 'assumed' && anchor.whiteLuminanceNits != null && (
-                  <span className="anchor-count">white luminance {anchor.whiteLuminanceNits.toFixed(1)} cd/m² (profile tag)</span>
-                )}
-              </div>
-              {anchorInfo && (
-                <div style={{ marginTop: 12 }}>
-                  <Note tone="warn" icon="alert">
-                    {anchorInfo} The calibration still runs. The tone curves are measured directly; the colour estimate uses the assumed primaries and white point.
-                  </Note>
+          {setupStep === 'display' && (
+            <section className="card pad">
+              <div className="panel-head">
+                <div>
+                  <div className="overline">Step 1 of 4</div>
+                  <h3>Which screen are you tuning?</h3>
+                  <p>Patches fill only this display while it is measured.</p>
                 </div>
-              )}
-              {anchor.warnings.length > 0 && anchor.source !== 'assumed' && (
-                <div className="warn-list" style={{ marginTop: 12 }}>
-                  {anchor.warnings.map((w, i) => (
-                    <Note key={i} tone="warn" icon="alert">
-                      {w}
-                    </Note>
+                {anchorStatusChip}
+              </div>
+
+              {displays.length === 0 ? (
+                <Note tone="warn" icon="alert">
+                  No display was found. Close the app and open it again.
+                </Note>
+              ) : (
+                <div className="choose-grid">
+                  {displays.map((d) => (
+                    <button type="button" key={d.id} className={`choice ${d.id === displayId ? 'selected' : ''}`} onClick={() => setDisplayId(d.id)}>
+                      <div className="title">
+                        <span>{d.label}</span>
+                        <SelectDot on={d.id === displayId} />
+                      </div>
+                      <div className="desc">
+                        {d.width} × {d.height} px · {d.refreshRate || '—'} Hz · {d.colorDepth || '—'}-bit
+                      </div>
+                      <div className="tags">
+                        <Chip tone={d.id === displayId ? 'gold' : 'muted'}>{d.primary ? 'Primary' : 'Secondary'}</Chip>
+                        <Chip tone="muted">Scale {Math.round(d.scaleFactor * 100)}%</Chip>
+                      </div>
+                    </button>
                   ))}
                 </div>
               )}
-            </>
-          )}
-        </section>
 
-        <section className="card pad">
-          <div className="panel-head">
-            <div>
-              <div className="overline">Step 2</div>
-              <h3>Phone link</h3>
-              <p>The phone captures RAW frames over USB. This PC fits the tone and colour models.</p>
-            </div>
-            <Chip tone={connected ? 'ok' : 'muted'} pulse={connected}>
-              {linkBusy === 'usb' ? 'Setting up USB…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Connected' : 'Not connected'}
-            </Chip>
-          </div>
+              <div className="divider" />
 
-          {connected && hello ? (
-            <>
-              <div className="connected-summary">
-                <div className="connected-device">
-                  <span className="connected-icon">
-                    <Icon name="phone" />
-                  </span>
-                  <div>
-                    <b>{hello.device}</b>
-                    <span>
-                      Camera {caps.cameraId ?? '—'} · {caps.hardwareLevel ?? 'UNKNOWN'} · RAW {caps.cfa ?? '?'} · {caps.lens ?? '—'}
-                    </span>
-                  </div>
-                </div>
-                <div className="pill-row">
-                  <Chip tone={rawOk ? 'ok' : 'bad'}>{rawOk ? 'RAW + manual control' : 'RAW or manual missing'}</Chip>
-                  <Chip tone="muted">Android SDK {hello.sdk}</Chip>
-                  <Chip tone="muted">Bridge v{hello.bridgeVersion ?? '—'}</Chip>
+              <div className="subhead">
+                <h4>Display anchor</h4>
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="btn ghost sm" onClick={() => void loadDisplays()}>
+                    <Icon name="refresh" /> Refresh displays
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={() => void loadAnchor()} disabled={anchorLoading}>
+                    <Icon name="refresh" /> Re-read anchor
+                  </button>
                 </div>
               </div>
-              {!rawOk && (
-                <div style={{ marginTop: 12 }}>
+
+              {anchorLoading && (
+                <div className="row" style={{ gap: 10, color: 'var(--text-3)', fontSize: 13 }}>
+                  <Spinner /> Reading EDID and factory ICC profiles…
+                </div>
+              )}
+
+              {!anchorLoading && anchor && (
+                <>
+                  <div className="anchor-summary">
+                    <span className="anchor-source">{anchor.sourceLabel}</span>
+                    {anchor.source !== 'assumed' && anchor.whiteLuminanceNits != null && (
+                      <span className="anchor-count">white luminance {anchor.whiteLuminanceNits.toFixed(1)} cd/m² (profile tag)</span>
+                    )}
+                  </div>
+                  {anchorInfo && (
+                    <div style={{ marginTop: 12 }}>
+                      <Note tone="warn" icon="alert">
+                        {anchorInfo} The calibration still runs. The tone curves are measured directly; the colour estimate uses the assumed primaries and white point.
+                      </Note>
+                    </div>
+                  )}
+                  {anchor.warnings.length > 0 && anchor.source !== 'assumed' && (
+                    <div className="warn-list" style={{ marginTop: 12 }}>
+                      {anchor.warnings.map((w, i) => (
+                        <Note key={i} tone="warn" icon="alert">
+                          {w}
+                        </Note>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {setupStep === 'phone' && (
+            <section className="card pad">
+              <div className="panel-head">
+                <div>
+                  <div className="overline">Step 2 of 4</div>
+                  <h3>Connect your phone</h3>
+                  <p>Use your phone as the measuring camera over Wi-Fi or a mobile hotspot. No cable and no phone settings needed.</p>
+                </div>
+                <Chip tone={connected ? 'ok' : 'muted'} pulse={linkBusy !== null || connected}>
+                  {linkBusy === 'find' ? 'Searching…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Connected' : 'Not connected'}
+                </Chip>
+              </div>
+
+              {connected && hello ? (
+                <>
+                  <div className="connected-summary">
+                    <div className="connected-device">
+                      <span className="connected-icon">
+                        <Icon name="phone" />
+                      </span>
+                      <div>
+                        <b>{hello.device}</b>
+                        <span>
+                          Camera {caps.cameraId ?? '—'} · {caps.hardwareLevel ?? 'UNKNOWN'} · RAW {caps.cfa ?? '?'} · {caps.lens ?? '—'}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="pill-row">
+                      <Chip tone={rawOk ? 'ok' : 'bad'}>{rawOk ? 'RAW + manual control' : 'RAW or manual missing'}</Chip>
+                      {link?.host && <Chip tone="muted">Wi-Fi · {link.host}</Chip>}
+                      <Chip tone="muted">Android SDK {hello.sdk}</Chip>
+                      <Chip tone="muted">Bridge v{hello.bridgeVersion ?? '—'}</Chip>
+                    </div>
+                  </div>
+                  {!rawOk && (
+                    <div style={{ marginTop: 12 }}>
+                      <Note tone="bad" icon="alert">
+                        This phone camera does not offer RAW_SENSOR and MANUAL_SENSOR. It cannot take readings. Use another phone.
+                      </Note>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <ol className="inline-steps">
+                    <li>Put the phone and this PC on the same Wi-Fi — or join the phone’s mobile hotspot from this PC.</li>
+                    <li>Open the Vincent app on the phone on the Meter tab and allow camera access.</li>
+                    <li>
+                      Press <b>Find my phone</b> below. The status should turn Connected.
+                    </li>
+                  </ol>
+                  <details className="disclosure-inline">
+                    <summary>Phone not found? Try these first</summary>
+                    <ol>
+                      <li>Wait a few seconds and press <b>Find my phone</b> again.</li>
+                      <li>Make sure the phone is on Wi-Fi (not mobile data only) and both devices show the same network name. Guest Wi-Fi often blocks devices from seeing each other.</li>
+                      <li>Turn off any VPN on the PC or phone for the session.</li>
+                      <li>No Wi-Fi network? Turn on the phone’s mobile hotspot, connect this PC to it, then press <b>Find my phone</b>.</li>
+                      <li>
+                        You can also type the address shown in the Vincent app on the phone below (for example <span className="mono">192.168.1.23</span>).
+                      </li>
+                    </ol>
+                  </details>
+                  <div className="link-manual">
+                    <label htmlFor="cal-phone-address">Phone address (only if automatic search fails)</label>
+                    <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                      <input
+                        id="cal-phone-address"
+                        className="text-input"
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="e.g. 192.168.1.23"
+                        value={manualHost}
+                        onChange={(e) => setManualHost(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void connectOnly(manualHost);
+                          }
+                        }}
+                      />
+                      <button type="button" className="btn subtle" onClick={() => void connectOnly(manualHost)} disabled={linkBusy !== null || !manualHost.trim()}>
+                        Connect
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {linkError && (
+                <div style={{ marginTop: 14 }}>
                   <Note tone="bad" icon="alert">
-                    This phone camera does not offer RAW_SENSOR and MANUAL_SENSOR. It cannot take readings. Use another phone.
+                    {linkError}
                   </Note>
                 </div>
               )}
-            </>
-          ) : (
-            <>
-              <ol className="inline-steps">
-                <li>Connect the phone with a USB cable, unlock it and open the Vincent app.</li>
-                <li>Allow USB debugging for this computer and choose File transfer.</li>
-                <li>Press Set up USB link below. The status should turn Connected.</li>
-              </ol>
-              <details className="disclosure-inline">
-                <summary>First time? Enable USB debugging</summary>
-                <ol>
-                  <li>
-                    On the phone: Settings → About phone → tap <b>Build number</b> 7 times.
-                  </li>
-                  <li>Turn on USB debugging in Settings → System → Developer options.</li>
-                  <li>Allow this computer's debugging prompt and tick “Always allow”.</li>
-                  <li>Install the Vincent Display APK, open it and allow the camera.</li>
-                </ol>
-              </details>
-            </>
-          )}
 
-          {linkError && (
-            <div style={{ marginTop: 14 }}>
-              <Note tone="bad" icon="alert">
-                {linkError}
-              </Note>
-            </div>
-          )}
-
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
-            <button type="button" className="btn primary" onClick={() => void setupLink()} disabled={linkBusy !== null}>
-              {linkBusy ? <Spinner /> : <Icon name="phone" />}
-              {linkBusy === 'usb' ? 'Setting up USB…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Set up USB link again' : 'Set up USB link'}
-            </button>
-            {!connected && (
-              <button type="button" className="btn subtle" onClick={() => void connectOnly()} disabled={linkBusy !== null}>
-                <Icon name="refresh" /> Connect phone
-              </button>
-            )}
-            {connected && (
-              <button type="button" className="btn subtle" onClick={() => void disconnect()} disabled={linkBusy !== null}>
-                Disconnect
-              </button>
-            )}
-            <button type="button" className="btn ghost sm" onClick={() => void loadDisplays()}>
-              <Icon name="refresh" /> Refresh displays
-            </button>
-          </div>
-        </section>
-
-        <section className="card pad">
-          <PlacementGuide confirmed={placed} onConfirm={() => setPlaced(true)} onReset={() => setPlaced(false)} />
-        </section>
-
-        <section className="card pad">
-          <div className="panel-head">
-            <div>
-              <div className="overline">Step 3</div>
-              <h3>Output format and mode</h3>
-              <p>The calibration is measured once. The output format can be changed at any time after the measurement, without measuring again.</p>
-            </div>
-          </div>
-          <div className="choose-grid">
-            {TARGET_CHOICES.map((t) => {
-              const selected = t.id === targetId;
-              return (
-                <button type="button" key={t.id} className={`choice ${selected ? 'selected' : ''}`} onClick={() => setTargetId(t.id)}>
-                  <div className="title">
-                    <span>{t.name}</span>
-                    <SelectDot on={selected} />
-                  </div>
-                  <div className="desc">{t.curve}</div>
-                  <div className="desc" style={{ color: 'var(--text-3)' }}>
-                    {t.description}
-                  </div>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
+                <button type="button" className="btn primary" onClick={() => void setupLink()} disabled={linkBusy !== null}>
+                  {linkBusy ? <Spinner /> : <Icon name="phone" />}
+                  {linkBusy === 'find' ? 'Searching for your phone…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Find my phone again' : 'Find my phone'}
                 </button>
-              );
-            })}
-          </div>
-          <div className="divider" />
-          <div className="choose-grid">
-            <button type="button" className={`choice ${mode === 'calibrate' ? 'selected' : ''}`} onClick={() => setMode('calibrate')}>
-              <div className="title">
-                <span>New calibration</span>
-                <SelectDot on={mode === 'calibrate'} />
+                {!connected && link?.host && (
+                  <button type="button" className="btn subtle" onClick={() => void connectOnly()} disabled={linkBusy !== null}>
+                    <Icon name="refresh" /> Reconnect to {link.host}
+                  </button>
+                )}
+                {connected && (
+                  <button type="button" className="btn subtle" onClick={() => void disconnect()} disabled={linkBusy !== null}>
+                    Disconnect
+                  </button>
+                )}
               </div>
-              <div className="desc">Measure the native display and build a corrected profile. The Windows calibration curve is reset to identity for the measurement and restored afterwards.</div>
-            </button>
-            <button
-              type="button"
-              className={`choice ${mode === 'verify' ? 'selected' : ''}`}
-              onClick={() => {
-                setMode('verify');
-                if (baseline) setTargetId(baseline.targetId);
-              }}
-            >
-              <div className="title">
-                <span>Verify current profile</span>
-                <SelectDot on={mode === 'verify'} />
-              </div>
-              <div className="desc">Keep the profile that is active in Windows and measure the display through it. The result shows how close the gamma, tone and white point are to the target.</div>
-            </button>
-          </div>
-          {mode === 'verify' && (
-            <div style={{ marginTop: 14 }}>
-              {baseline ? (
-                <Note icon="info">
-                  Baseline calibration: {fmtDateTime(baseline.createdAt)} · target {TARGETS.find((t) => t.id === baseline.targetId)?.name ?? baseline.targetId}. Turn on the profile
-                  in Windows Color Management (or press Set in Windows Color Management in the calibration result) before you verify.
-                </Note>
-              ) : (
-                <Note tone="warn" icon="alert">
-                  No saved calibration was found for this display. The check still runs against the target, without a before/after comparison. Make sure the profile is on in
-                  Windows Color Management.
-                </Note>
-              )}
-            </div>
+            </section>
           )}
-        </section>
 
-        {savedRecord && mode === 'calibrate' && (
-          <section className="card pad">
-            <div className="panel-head">
-              <div>
-                <h3>Last calibration</h3>
-                <p>{savedRecord.displayName} · {fmtDateTime(savedRecord.createdAt)}</p>
+          {setupStep === 'place' && (
+            <section className="card pad">
+              <PlacementGuide eyebrow="Step 3 of 4" confirmed={placed} onConfirm={() => setPlaced(true)} onReset={() => setPlaced(false)} />
+            </section>
+          )}
+
+          {setupStep === 'output' && (
+            <section className="card pad">
+              <div className="panel-head">
+                <div>
+                  <div className="overline">Step 4 of 4</div>
+                  <h3>Choose the output format</h3>
+                  <p>Pick what the screen should match. You can change it later without measuring again.</p>
+                </div>
               </div>
-              <button type="button" className="btn subtle sm" onClick={() => setRecord(savedRecord)}>
-                <Icon name="arrowRight" /> Open result
+              <div className="choose-grid">
+                {TARGET_CHOICES.map((t) => {
+                  const selected = t.id === targetId;
+                  return (
+                    <button type="button" key={t.id} className={`choice ${selected ? 'selected' : ''}`} onClick={() => setTargetId(t.id)}>
+                      <div className="title">
+                        <span>{t.name}</span>
+                        <SelectDot on={selected} />
+                      </div>
+                      <div className="desc">{t.curve}</div>
+                      <div className="desc" style={{ color: 'var(--text-3)' }}>
+                        {t.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="divider" />
+              <div className="subhead">
+                <h4>What should this session do?</h4>
+              </div>
+              <div className="choose-grid">
+                <button type="button" className={`choice ${mode === 'calibrate' ? 'selected' : ''}`} onClick={() => setMode('calibrate')}>
+                  <div className="title">
+                    <span>New calibration</span>
+                    <SelectDot on={mode === 'calibrate'} />
+                  </div>
+                  <div className="desc">Measure the screen as it is now and build a corrected profile. The Windows calibration curve is reset during the measurement and restored afterwards.</div>
+                </button>
+                <button
+                  type="button"
+                  className={`choice ${mode === 'verify' ? 'selected' : ''}`}
+                  onClick={() => {
+                    setMode('verify');
+                    if (baseline) setTargetId(baseline.targetId);
+                  }}
+                >
+                  <div className="title">
+                    <span>Verify current profile</span>
+                    <SelectDot on={mode === 'verify'} />
+                  </div>
+                  <div className="desc">Keep the profile that is active in Windows and measure through it. The result shows how close gamma, tone and white point are to the target.</div>
+                </button>
+              </div>
+              {mode === 'verify' && (
+                <div style={{ marginTop: 14 }}>
+                  {baseline ? (
+                    <Note icon="info">
+                      Compares with your calibration from {fmtDateTime(baseline.createdAt)} (target {TARGETS.find((t) => t.id === baseline.targetId)?.name ?? baseline.targetId}). Turn on
+                      the profile in Windows first, then verify.
+                    </Note>
+                  ) : (
+                    <Note tone="warn" icon="alert">
+                      No saved calibration was found for this display. The check still runs against the target, without a before/after comparison. Make sure the profile is
+                      on in Windows Color Management.
+                    </Note>
+                  )}
+                </div>
+              )}
+              <details className="disclosure-inline">
+                <summary>What will be measured?</summary>
+                <p>
+                  Tone: {LIVE_LIMITS.framesPerPatch + 0} groups of gray and red / green / blue ramps. Colour: {COLOUR_PATCHES.length} patches × {PASSES} passes for white point,
+                  primaries and gamut coverage. The profile corrects the tone curve and the white-point balance.
+                </p>
+                <div style={{ marginTop: 10 }}>
+                  <Note tone="warn" icon="alert">
+                    <b>Estimate, not a colorimeter measurement.</b> The camera is not a reference instrument. A factory profile makes the colour estimate better; without
+                    one, the primaries and white point are assumed. Validated means the internal checks passed; it does not mean certified.
+                  </Note>
+                </div>
+              </details>
+            </section>
+          )}
+        </div>
+
+        <aside className="wizard-side">
+          <div className="card summary">
+            <h4>Session summary</h4>
+            <div className="summary-row">
+              <span className="k">Display</span>
+              <span className="v">
+                {display?.label ?? 'Not chosen'}
+                {display && (
+                  <div style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>
+                    {display.width} × {display.height} px
+                  </div>
+                )}
+              </span>
+            </div>
+            <div className="summary-row">
+              <span className="k">Phone</span>
+              <span className="v">
+                {connected && hello ? hello.device : 'Not connected'}
+                <div style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{connected ? (rawOk ? 'RAW + manual control' : 'RAW missing') : 'Step 2'}</div>
+              </span>
+            </div>
+            <div className="summary-row">
+              <span className="k">Placement</span>
+              <span className="v">{placed ? 'In place' : 'Not confirmed'}</span>
+            </div>
+            <div className="summary-row">
+              <span className="k">Output format</span>
+              <span className="v">
+                {target?.name ?? 'Not chosen'}
+                {target && <div style={{ fontSize: 11.5, color: 'var(--text-3)', fontWeight: 400 }}>{target.curve}</div>}
+              </span>
+            </div>
+            <div className="summary-row">
+              <span className="k">Mode</span>
+              <span className="v">{mode === 'verify' ? 'Verify current profile' : 'New calibration'}</span>
+            </div>
+            {savedRecord && mode === 'calibrate' && (
+              <button type="button" className="btn ghost sm summary-link" onClick={() => openSavedRecord(savedRecord)}>
+                Open last result <Icon name="arrowRight" />
               </button>
-            </div>
-            <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
-              Re-export it as {calibratedBaseName({ displayName: savedRecord.displayName, outputTargetName: 'another format' })} or change the output format without measuring again.
-            </span>
-          </section>
-        )}
-
-        <section className="card pad">
-          <div className="panel-head">
-            <div>
-              <h3>What this measures</h3>
-              <p>
-                Tone: {LIVE_LIMITS.framesPerPatch + 0} groups of gray and red / green / blue ramps. Colour: {COLOUR_PATCHES.length} patches × {PASSES} passes for white point,
-                primaries and gamut coverage. The profile corrects the tone curve and the white-point balance.
-              </p>
-            </div>
-            <Chip tone="info">Estimate</Chip>
+            )}
           </div>
-          <Note tone="warn" icon="alert">
-            <b>Estimate, not a colorimeter measurement.</b> The camera is not a reference instrument. A factory profile makes the colour estimate better; without one, the
-            primaries and white point are assumed. Validated means the internal checks passed; it does not mean certified.
-          </Note>
-        </section>
 
-        <section className="card action-bar">
-          {!canStart && <span className="action-hint">{stepReason}</span>}
-          <button type="button" className="btn primary lg" onClick={() => void start(mode)} disabled={!canStart}>
-            <Icon name="play" /> {mode === 'verify' ? 'Start verification' : 'Start calibration'}
-          </button>
-        </section>
+          <DismissibleTip
+            id={`setup-${setupStep}`}
+            prefs={prefs}
+            onPrefs={onPrefs}
+            icon={SETUP_TIPS[setupStep].icon}
+            title={SETUP_TIPS[setupStep].title}
+          >
+            {SETUP_TIPS[setupStep].body}
+          </DismissibleTip>
+
+          <div className="card pad wizard-nav">
+            {setupHint && <div className="wizard-hint">{setupHint}</div>}
+            {setupStep !== 'output' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn primary lg"
+                  onClick={() => openSetupStep(SETUP_STEPS[setupIdx + 1].id)}
+                  disabled={!canAdvance}
+                >
+                  Next <Icon name="arrowRight" />
+                </button>
+                {setupIdx > 0 && (
+                  <button type="button" className="btn subtle" style={{ width: '100%' }} onClick={() => openSetupStep(SETUP_STEPS[setupIdx - 1].id)}>
+                    <Icon name="arrowLeft" /> Back
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn primary lg" onClick={() => void start(mode)} disabled={!canStart}>
+                  <Icon name="play" /> {mode === 'verify' ? 'Start verification' : 'Start calibration'}
+                </button>
+                <button type="button" className="btn subtle" style={{ width: '100%' }} onClick={() => openSetupStep('place')}>
+                  <Icon name="arrowLeft" /> Back
+                </button>
+              </>
+            )}
+          </div>
+        </aside>
       </div>
     </div>
   );

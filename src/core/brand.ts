@@ -2,13 +2,12 @@
 export const BRAND = {
   name: 'Vincent Display',
   creator: 'Benyamin Khodabandeh',
-  team: 'Greeni™ AI',
   repo: 'benkhodabandeh/vincentdisplay',
   repoUrl: 'https://github.com/benkhodabandeh/vincentdisplay',
   releasesUrl: 'https://github.com/benkhodabandeh/vincentdisplay/releases',
 } as const;
 
-export const CREDIT = `Developed by ${BRAND.creator} under the ${BRAND.team} team`;
+export const CREDIT = `Developed by ${BRAND.creator}`;
 
 export interface TrustLevelInfo {
   letter: 'A' | 'B' | 'C';

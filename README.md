@@ -21,7 +21,7 @@
 
 Vincent Display is a two-part tool for people who care how their screen looks:
 
-- **Windows desktop app (Electron + TypeScript)** — shows full-screen patches on the display under test, drives the measurement over USB, solves the numbers, saves reports, and installs or exports a correction profile.
+- **Windows desktop app (Electron + TypeScript)** — shows full-screen patches on the display under test, drives the measurement over Wi-Fi or a phone hotspot, solves the numbers, saves reports, and installs or exports a correction profile.
 - **Android capture app (Kotlin + Camera2 RAW)** — uses the phone camera as a relative light meter with manual exposure, fixed white balance and RAW frames. It never uploads anything.
 
 The app is deliberately honest about what it can claim. It is **not a colorimeter**. Each result carries a trust level, and the UI says plainly what that level may and may not claim.
@@ -41,7 +41,9 @@ The app is deliberately honest about what it can claim. It is **not a colorimete
 - **Solver, not guesswork** — black-subtracted gray tone curve, per-channel curves only when the full-drive additivity gate passes (≤ 2 %), and a camera-to-factory-ICC anchor for colour estimates with held-out patch validation.
 - **Useful exports** — ICC v2.1 display profile with 16-bit `vcgt` calibration curves, a 1536-entry 1D `.cube` LUT, and JSON reports with history.
 - **One-press Windows install** — sets the profile as the display default in Windows Color Management, loads the gamma ramp, confirms it by read-back, and restores the previous profile on request. A ramp guard saves the old ramp during a live session and recovers it after a crash.
-- **Small, careful bridge** — the phone and PC talk newline-delimited JSON over `127.0.0.1:8787` (forwarded by `adb forward`), with bounded buffers and stale-socket guards.
+- **No cable, no phone settings** — keep the phone and PC on the same Wi-Fi network, or join the PC to the phone's mobile hotspot. The PC finds the phone automatically (UDP discovery on 8788, with a local subnet probe as fallback) or connects to the address shown in the phone app. Nothing to enable in Android settings, no USB debugging, no `adb`.
+- **Easy for anyone** — a five-slide first-launch tour, an animated phone-placement guide and plain-language steps throughout the desktop and Android apps.
+- **Small, careful bridge** — the phone and PC talk newline-delimited JSON over TCP 8787 on the local network, with bounded buffers and stale-socket guards.
 - **Quiet by design** — no account, no telemetry, no analytics, no network upload. Only the manual "Check for updates" button contacts GitHub for the latest release tag.
 - **Built-in simulator** — a deterministic browser preview with virtual displays, camera and anchors runs the same solver and gates, so the whole UI can be explored without hardware.
 
@@ -49,7 +51,7 @@ The app is deliberately honest about what it can claim. It is **not a colorimete
 
 ```mermaid
 flowchart LR
-  A["Android phone<br/>Camera2 RAW · manual exposure"] -- "USB · adb forward · TCP 8787" --> B["Windows desktop app<br/>Electron"]
+  A["Android phone<br/>Camera2 RAW · manual exposure"] -- "Wi-Fi / phone hotspot · TCP 8787" --> B["Windows desktop app<br/>Electron"]
   B -- "patch colour" --> C["Full-screen patch window<br/>on the display under test"]
   C -- "light" --> A
   B --> D["Solver<br/>tone · channel balance · colour estimate"]
@@ -89,7 +91,7 @@ npm run build --prefix ..      # refresh dist/ so Gradle can sync mobile assets
 .\gradlew.bat assembleRelease     # signed release APK when signing is configured
 ```
 
-Release signing is read from gitignored `android/keystore.properties` or the environment variables `VINCENT_KEYSTORE_FILE`, `VINCENT_KEYSTORE_PASSWORD`, `VINCENT_KEY_ALIAS`, `VINCENT_KEY_PASSWORD`. `adb` is found through `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` or `PATH`.
+Release signing is read from gitignored `android/keystore.properties` or the environment variables `VINCENT_KEYSTORE_FILE`, `VINCENT_KEYSTORE_PASSWORD`, `VINCENT_KEY_ALIAS`, `VINCENT_KEY_PASSWORD`. The phone and PC connect over Wi-Fi or a phone hotspot; `adb` and USB debugging are not required.
 
 Full contributor instructions, release steps and troubleshooting: [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
@@ -140,10 +142,10 @@ Everything stays on the PC and the phone. Reports, preferences and anchors live 
 
 ## Credits
 
-Built by **Benyamin Khodabandeh** under the **Greeni™ AI** team.
+Built by **Benyamin Khodabandeh**.
 
 Third-party components (React, Electron, Chromium/Node, AndroidX/Kotlin, fonts under SIL OFL 1.1) remain under their own licences — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-Proprietary software — all rights reserved by Benyamin Khodabandeh (Greeni™ AI). See [`LICENSE`](LICENSE). `package.json` is marked `"license": "UNLICENSED"` and `"private": true`; no open-source licence is granted.
+Proprietary software — all rights reserved by Benyamin Khodabandeh. See [`LICENSE`](LICENSE). `package.json` is marked `"license": "UNLICENSED"` and `"private": true`; no open-source licence is granted.

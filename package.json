@@ -2,8 +2,8 @@
   "name": "vincent-display",
   "productName": "Vincent Display",
   "version": "0.1.0",
-  "description": "Phone-based display calibration and tone diagnostics for Windows. Developed by Benyamin Khodabandeh under the Greeni™ AI team.",
-  "author": "Benyamin Khodabandeh — Greeni™ AI (https://github.com/benkhodabandeh)",
+  "description": "Phone-based display calibration and tone diagnostics for Windows. Developed by Benyamin Khodabandeh.",
+  "author": "Benyamin Khodabandeh (https://github.com/benkhodabandeh)",
   "license": "UNLICENSED",
   "private": true,
   "homepage": "https://github.com/benkhodabandeh/vincentdisplay#readme",
@@ -33,7 +33,7 @@
   "build": {
     "appId": "com.benkhodabandeh.vincent",
     "productName": "Vincent Display",
-    "copyright": "Benyamin Khodabandeh — Greeni™ AI",
+    "copyright": "Benyamin Khodabandeh",
     "directories": {
       "output": "release",
       "buildResources": "build"

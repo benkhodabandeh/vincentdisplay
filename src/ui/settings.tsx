@@ -21,6 +21,7 @@ export function Settings({
   anchorsCount,
   onClearReports,
   onClearAnchors,
+  onReplayTutorial,
   notify,
 }: {
   prefs: Prefs;
@@ -30,6 +31,7 @@ export function Settings({
   anchorsCount: number;
   onClearReports: () => void;
   onClearAnchors?: () => void;
+  onReplayTutorial?: () => void;
   notify: (msg: string, tone?: 'ok' | 'bad') => void;
 }) {
   const [logPath, setLogPath] = useState('');
@@ -105,7 +107,7 @@ export function Settings({
           {live ? (
             <>
               <p>
-                Live RAW capture over USB, Level C tone diagnostics, the Level B colour estimate, quality gates and saved reports all run for real here.
+                Live RAW capture from your phone over Wi-Fi or hotspot, tone and colour checks, quality gates and saved reports all run for real here.
               </p>
               <details className="disclosure-inline">
                 <summary>What the levels mean in the live app</summary>
@@ -138,10 +140,35 @@ export function Settings({
               </details>
             </>
           )}
+          {onReplayTutorial && (
+            <>
+              <div className="divider" />
+              <div className="settings-row">
+                <div>
+                  <div className="label">Tutorial and tips</div>
+                  <div className="meta">Replay the introduction, or bring back in-app tips you hid.</div>
+                </div>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn subtle sm" onClick={onReplayTutorial}>
+                    <Icon name="play" /> Replay tutorial
+                  </button>
+                  <button
+                    type="button"
+                    className="btn subtle sm"
+                    disabled={(prefs.dismissedTips ?? []).length === 0}
+                    onClick={() => {
+                      onPrefs({ ...prefs, dismissedTips: [] });
+                      notify('In-app tips are shown again');
+                    }}
+                  >
+                    <Icon name="sparkle" /> Show tips again
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
           <div className="settings-about">
-            <span>
-              Developed by <strong>{BRAND.creator}</strong> under the <strong>{BRAND.team}</strong> team
-            </span>
+            <span>Developed by <strong>{BRAND.creator}</strong></span>
             <a href={REPOSITORY_URL} target="_blank" rel="noreferrer">
               <code>github.com/{BRAND.repo}</code>
             </a>
@@ -220,7 +247,7 @@ export function Settings({
                   {logPath || '—'}
                 </div>
                 <div className="meta">
-                  Phone link traffic, adb results, patch window actions and session events. The Android app also writes{' '}
+                  Phone discovery and link traffic, patch window actions and session events. The Android app also writes{' '}
                   <code>/sdcard/Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log</code> on the phone.
                 </div>
               </div>

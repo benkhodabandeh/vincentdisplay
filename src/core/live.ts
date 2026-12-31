@@ -1,5 +1,5 @@
 /**
- * Live phone session (Level C diagnostic) over the USB link.
+ * Live phone session (Level C diagnostic) over the Wi-Fi / hotspot link.
  *
  * The PC shows patches full screen on the display under test. For each patch
  * the PC asks the phone app to measure it with its RAW camera. The phone
@@ -13,9 +13,11 @@
  *  - The phone returns camera signal only. It never estimates color.
  *  - A reading with the wrong patch ID is discarded, never averaged in.
  *
- * Link: newline-delimited JSON over TCP 127.0.0.1:8787. The phone app listens on
- * its own 127.0.0.1:8787; the PC reaches it with `adb forward tcp:8787 tcp:8787`
- * and connects to 127.0.0.1:8787. The phone sends a hello line first.
+ * Link: newline-delimited JSON over TCP port 8787. The phone app listens on all
+ * interfaces; the PC finds it on the local Wi-Fi network or the phone's mobile
+ * hotspot (UDP discovery on port 8788, with a local subnet probe as fallback) or
+ * connects to the address shown in the phone app. No USB cable or phone settings
+ * are needed. The phone sends a hello line first.
  */
 import { srgbToLinear } from './color';
 import {
@@ -81,6 +83,8 @@ export interface LiveHello {
   device?: string;
   sdk?: number;
   bridgeVersion?: string;
+  /** Phone IPv4 addresses on the local network / hotspot, when reported. */
+  addresses?: string[];
   capabilities?: LiveCaps;
 }
 
@@ -156,26 +160,29 @@ export interface LinkStatus {
   connected: boolean;
   hello: LiveHello | null;
   port: number;
+  /** Address of the connected phone (or the last one used), when known. */
+  host?: string | null;
   logFile?: string;
 }
 
-export interface UsbSetupResult {
+export interface WifiSetupResult {
   ok: boolean;
-  adb?: string;
+  /** Phone address that was found and connected, for example 192.168.1.23. */
+  host?: string;
+  hello?: LiveHello;
   error?: string;
-  devices?: string;
-  output?: string;
 }
 
 export interface LinkConnectResult {
   ok: boolean;
   hello?: LiveHello;
+  host?: string;
   error?: string;
 }
 
 /** Everything a live session keeps for the report: what was read, and how. */
 export interface LiveProof {
-  transport: 'usb-adb-forward';
+  transport: 'wifi-lan';
   bridgeVersion: string;
   device: string;
   sdk: number;
@@ -457,7 +464,7 @@ export async function runLiveSession(input: LiveSessionInput): Promise<SessionRe
 
   const hello = await input.transport.hello();
   if (!hello?.ok) {
-    throw new Error('The phone did not answer the link handshake. Check the USB link and keep the phone app open.');
+    throw new Error('The phone did not answer. Check that both devices are on the same Wi-Fi network (or the phone hotspot) and keep the phone app open.');
   }
   const bridgeVersion = typeof hello.bridgeVersion === 'string' ? hello.bridgeVersion.trim() : '';
   const bridgeMajor = bridgeVersion.split('.')[0];
@@ -818,7 +825,7 @@ export async function runLiveSession(input: LiveSessionInput): Promise<SessionRe
 
   const warnings: string[] = [
     'Level C is a diagnostic mode. It measures the black-subtracted gray tone curve relative to the display native white, and the tone response of the red, green and blue channels from their own ramps. Per-channel curves are used for a profile only when full-drive additivity passes; otherwise all channels use the gray curve. It makes no ΔE, cd/m², white point or gamut claims.',
-    'Readings come from the live phone camera over the USB link, with RAW frames and locked manual settings. A phone camera is not a calibrated colorimeter: the phone has no colour calibration.',
+    'Readings come from the live phone camera over the Wi-Fi or hotspot link, with RAW frames and locked manual settings. A phone camera is not a calibrated colorimeter: the phone has no colour calibration.',
   ];
   const weakChannels = channelTone.filter((t) => !t.reliable).map((t) => ({ r: 'red', g: 'green', b: 'blue' })[t.channel]);
   if (weakChannels.length > 0) {
@@ -928,7 +935,7 @@ export async function runLiveSession(input: LiveSessionInput): Promise<SessionRe
     rejectedReadings: rejected,
     verdict: 'diagnostic',
     live: {
-      transport: 'usb-adb-forward',
+      transport: 'wifi-lan',
       bridgeVersion: hello.bridgeVersion ?? '',
       device,
       sdk: hello.sdk ?? 0,

@@ -45,12 +45,12 @@ class MainActivity : Activity() {
         VincentLog.init(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         // A PC calibration session can run for several minutes. Keep the phone
-        // awake so the WebView, the USB link and the camera stay active until
+        // awake so the WebView, the Wi-Fi link and the camera stay active until
         // the PC ends the session.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         // WebView remote inspection is a debug-only tool. A release build must not
-        // expose the page's JS bridge, camera data or storage over adb/DevTools.
+        // expose the page's JS bridge, camera data or storage to remote DevTools.
         val debuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
 

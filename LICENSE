@@ -1,4 +1,4 @@
-Copyright © 2026 Benyamin Khodabandeh. Developed under the Greeni™ AI team.
+Copyright © 2026 Benyamin Khodabandeh.
 All rights reserved.
 
 Vincent Display — source code, object code, documentation and associated
@@ -20,5 +20,3 @@ Third-party components included in or distributed with the Software (for
 example React, Electron, Chromium/Node and the bundled fonts) remain under
 their own licences. See THIRD_PARTY_NOTICES.md for their notices. Nothing in
 this file limits the rights granted by those licences.
-
-"Greeni" and the Greeni™ AI name are marks of their owner.

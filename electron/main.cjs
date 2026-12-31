@@ -1,14 +1,18 @@
 // Vincent Display — Electron main process (Windows desktop shell, live phone link).
 //
-// Live flow: the phone app listens on 127.0.0.1:8787. The PC reaches it with
-// `adb forward tcp:8787 tcp:8787`, connects to 127.0.0.1:8787, shows patches
-// full screen on the chosen display, asks the phone to measure each patch, and
-// returns the reading to the UI by patch ID.
+// Live flow: the phone app listens on all interfaces on port 8787. The PC and
+// the phone must be on the same Wi-Fi network, or the PC must be connected to
+// the phone's mobile hotspot. The PC finds the phone automatically (UDP
+// discovery probe on port 8788, with a local subnet scan as fallback), connects
+// over TCP, shows patches full screen on the chosen display, asks the phone to
+// measure each patch, and returns the reading to the UI by patch ID. No USB
+// cable and no phone settings are needed.
 // Everything is written to a log file: <userData>/logs/vincent.log
 const { app, BrowserWindow, ipcMain, shell, screen, powerSaveBlocker, net: electronNet } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const dgram = require('dgram');
 const os = require('os');
 const { execFile, execFileSync } = require('child_process');
 
@@ -16,6 +20,8 @@ const { execFile, execFileSync } = require('child_process');
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
 
 const LINK_PORT = 8787;
+const DISCOVERY_PORT = 8788;
+const DISCOVERY_MAGIC = 'vincent-discover';
 const REPO_URL = 'https://github.com/benkhodabandeh/vincentdisplay';
 const RELEASES_API = 'https://api.github.com/repos/benkhodabandeh/vincentdisplay/releases/latest';
 const RELEASES_PAGE = `${REPO_URL}/releases`;
@@ -81,7 +87,7 @@ process.on('unhandledRejection', (err) => log('Error', `unhandled: ${(err && err
 /* Phone link (TCP client to the phone app)                            */
 /* ------------------------------------------------------------------ */
 
-const link = { sock: null, connected: false, hello: null, buffer: '', pending: new Map() };
+const link = { sock: null, connected: false, hello: null, buffer: '', pending: new Map(), host: null, lastHost: null };
 // A single phone reply is well under 64 KiB. A peer that never sends a newline
 // must not be able to grow the PC's buffer without bound.
 const MAX_LINK_BUFFER_CHARS = 64 * 1024;
@@ -92,6 +98,7 @@ function linkStatus() {
     connected: !!(link.connected && link.sock && !link.sock.destroyed),
     hello: link.hello,
     port: LINK_PORT,
+    host: link.connected ? link.host : link.lastHost || null,
     logFile: logFile(),
   };
 }
@@ -130,7 +137,7 @@ function onPhoneLine(line) {
   if (!msg || typeof msg !== 'object') return;
   if (msg.type === 'hello') {
     link.hello = msg;
-    settleConnect({ ok: true, hello: msg });
+    settleConnect({ ok: true, hello: msg, host: link.host || undefined });
     return;
   }
   if (msg.type === 'reading' || msg.type === 'error') {
@@ -170,6 +177,7 @@ function dropSocket(reason) {
   link.sock = null;
   link.connected = false;
   link.hello = null;
+  link.host = null;
   if (s) {
     try {
       s.destroy();
@@ -179,14 +187,34 @@ function dropSocket(reason) {
   settleConnect({ ok: false, error: reason || 'The phone link closed.' });
 }
 
-function connectPhone(timeoutMs = 6000) {
+function normalizeHost(raw) {
+  if (typeof raw !== 'string') return '';
+  let s = raw.trim();
+  if (!s) return '';
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/.*$/, '');
+  // Accept "192.168.1.23" and "192.168.1.23:8787"; the port is always LINK_PORT.
+  const colon = s.indexOf(':');
+  if (colon >= 0) s = s.slice(0, colon);
+  if (!/^[A-Za-z0-9.-]{1,253}$/.test(s)) return '';
+  return s;
+}
+
+function connectPhone(hostArg, timeoutMs = 6000) {
   return new Promise((resolve) => {
-    if (link.connected && link.hello) {
-      resolve({ ok: true, hello: link.hello });
+    const host = normalizeHost(hostArg) || link.lastHost || '';
+    if (!host) {
+      resolve({
+        ok: false,
+        error: 'No phone address yet. Press "Find my phone" so the PC can find it on your Wi-Fi network or phone hotspot.',
+      });
+      return;
+    }
+    if (link.connected && link.hello && link.host === host) {
+      resolve({ ok: true, hello: link.hello, host });
       return;
     }
     dropSocket('Reconnecting to the phone.');
-    const sock = net.createConnection({ host: '127.0.0.1', port: LINK_PORT });
+    const sock = net.createConnection({ host, port: LINK_PORT });
     link.sock = sock;
     link.buffer = '';
     let done = false;
@@ -206,13 +234,14 @@ function connectPhone(timeoutMs = 6000) {
         link.sock = null;
         link.connected = false;
         link.hello = null;
+        link.host = null;
       }
       try {
         sock.destroy();
       } catch (_e) {}
       finish({
         ok: false,
-        error: 'The phone did not answer within 6 s. Keep the Vincent app open on the phone and press "Set up USB link" again.',
+        error: `The phone at ${host} did not answer. Keep the Vincent app open on the phone, make sure both are on the same Wi-Fi network (or this PC is connected to the phone's hotspot), then press "Find my phone" again.`,
       });
     }, timeoutMs);
     sock.setEncoding('utf8');
@@ -226,7 +255,9 @@ function connectPhone(timeoutMs = 6000) {
       }
       link.connected = true;
       link.hello = null;
-      log('Link', `TCP connected to 127.0.0.1:${LINK_PORT}`);
+      link.host = host;
+      link.lastHost = host;
+      log('Link', `TCP connected to ${host}:${LINK_PORT}`);
     });
     sock.on('data', (chunk) => {
       // A replaced or timed-out socket must never touch the current link state.
@@ -249,12 +280,13 @@ function connectPhone(timeoutMs = 6000) {
           }
         }
       }
+      if (link.hello && link.host) finish({ ok: true, hello: link.hello, host: link.host });
     });
     sock.on('error', (err) => {
-      log('Link', `socket error: ${err.message}`);
+      log('Link', `socket error to ${host}: ${err.message}`);
       finish({
         ok: false,
-        error: `Cannot reach the phone on 127.0.0.1:${LINK_PORT} (${err.code || err.message}). Press "Set up USB link" first, and check that the Vincent app is open on the phone and its Meter tab shows "Listening".`,
+        error: `Could not reach the phone at ${host} (${err.code || err.message}). Make sure the Vincent app is open on the phone and that the phone and this PC are on the same Wi-Fi network — or that this PC is connected to the phone's mobile hotspot.`,
       });
     });
     sock.on('close', () => {
@@ -265,6 +297,7 @@ function connectPhone(timeoutMs = 6000) {
         link.connected = false;
         link.hello = null;
         link.sock = null;
+        link.host = null;
         failPending('The phone link closed.');
       }
       log('Link', current ? 'TCP closed' : 'stale TCP socket closed (ignored)');
@@ -349,83 +382,226 @@ function endRequest() {
 }
 
 /* ------------------------------------------------------------------ */
-/* USB link setup (adb forward tcp:8787 tcp:8787)                     */
+/* Wi-Fi / hotspot link discovery (no cable, no phone settings)       */
 /* ------------------------------------------------------------------ */
 
-function adbCandidates() {
-  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
-  const out = [];
-  if (process.env.VINCENT_ADB) out.push(process.env.VINCENT_ADB);
-  for (const k of ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
-    const v = process.env[k];
-    if (v) out.push(path.join(v, 'platform-tools', exe));
-  }
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    out.push(path.join(process.env.LOCALAPPDATA, 'Android', 'Sdk', 'platform-tools', exe));
-  }
-  out.push(exe);
-  return out;
+function localNetworkInfo() {
+  const broadcasts = new Set(['255.255.255.255']);
+  const subnets = [];
+  try {
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const ni of list || []) {
+        if (ni.family !== 'IPv4' || ni.internal || !ni.address || !ni.netmask) continue;
+        const ip = ipv4ToInt(ni.address);
+        const mask = ipv4ToInt(ni.netmask);
+        if (ip === null || mask === null) continue;
+        const bcast = (ip | (~mask >>> 0)) >>> 0;
+        broadcasts.add(intToIpv4(bcast));
+        // Home Wi-Fi and phone hotspots are /24 or larger. Scan the local /24.
+        const parts = ni.address.split('.');
+        const base = parts.slice(0, 3).join('.');
+        subnets.push({ base, self: ni.address });
+      }
+    }
+  } catch (_e) {}
+  return { broadcasts: [...broadcasts], subnets };
 }
 
-function run(exe, args, timeout = 8000) {
+function ipv4ToInt(ip) {
+  const parts = String(ip).split('.').map((x) => Number(x));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0;
+}
+
+function intToIpv4(n) {
+  return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+}
+
+function isPrivateIpv4(ip) {
+  const parts = String(ip).split('.').map((x) => Number(x));
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n))) return false;
+  const [a, b] = parts;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254);
+}
+
+/** One quick handshake on a temporary socket, to test whether a host is a Vincent phone. */
+function probeHello(host, timeoutMs = 700) {
   return new Promise((resolve) => {
+    let done = false;
+    let buf = '';
+    let sock;
+    let timer = null;
+    const finish = (hello) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      try {
+        sock?.destroy();
+      } catch (_e) {}
+      resolve(hello);
+    };
     try {
-      execFile(exe, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
-        resolve({
-          ok: !err,
-          notFound: !!(err && err.code === 'ENOENT'),
-          stdout: String(stdout || ''),
-          stderr: String(stderr || ''),
-          error: err ? err.message : '',
-        });
-      });
-    } catch (e) {
-      resolve({ ok: false, notFound: true, stdout: '', stderr: '', error: e.message });
+      sock = net.createConnection({ host, port: LINK_PORT });
+    } catch (_e) {
+      resolve(null);
+      return;
     }
+    timer = setTimeout(() => finish(null), timeoutMs);
+    sock.setEncoding('utf8');
+    sock.on('data', (chunk) => {
+      buf += chunk;
+      if (buf.length > MAX_LINK_BUFFER_CHARS) {
+        finish(null);
+        return;
+      }
+      const i = buf.indexOf('\n');
+      if (i < 0) return;
+      try {
+        const msg = JSON.parse(buf.slice(0, i));
+        finish(msg && msg.type === 'hello' && msg.ok === true ? msg : null);
+      } catch (_e) {
+        finish(null);
+      }
+    });
+    sock.on('error', () => finish(null));
+    sock.on('close', () => finish(null));
   });
 }
 
-async function setupUsbLink() {
-  let lastErr = '';
-  for (const exe of adbCandidates()) {
-    // The phone app listens on its own 127.0.0.1:8787. Forward the PC port to it.
-    // Clear old rules on this port first; failures here are harmless.
-    await run(exe, ['reverse', '--remove', 'tcp:8787']);
-    await run(exe, ['forward', '--remove', 'tcp:8787']);
-    const fwd = await run(exe, ['forward', 'tcp:8787', 'tcp:8787']);
-    if (fwd.notFound) continue;
-    if (fwd.ok) {
-      const devs = await run(exe, ['devices']);
-      log('Adb', `forward tcp:8787 -> phone 127.0.0.1:8787 set with ${exe}`);
-      return { ok: true, adb: exe, devices: devs.stdout.trim(), output: (fwd.stdout + fwd.stderr).trim() };
+/** Ask every local broadcast address for phones on UDP 8788. */
+function discoverByUdp(timeoutMs = 1800) {
+  return new Promise((resolve) => {
+    let sock;
+    try {
+      sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    } catch (_e) {
+      resolve([]);
+      return;
     }
-    lastErr = (fwd.stderr || fwd.stdout || fwd.error || '').trim();
-    const devs = await run(exe, ['devices']);
-    const list = devs.stdout || '';
-    const clean = list.replace(/List of devices attached/g, '');
-    const unauthorized = /unauthorized/.test(clean);
-    const offline = /\boffline\b/.test(clean);
-    const hasDevice = /\bdevice\b/.test(clean);
-    let error;
-    if (unauthorized) {
-      error =
-        'The phone shows as "unauthorized". Unlock the phone, tap "Allow" on the USB debugging prompt (tick "Always allow"), then press "Set up USB link" again.';
-    } else if (offline) {
-      error = 'The phone shows as "offline". Unplug and plug the USB cable again, unlock the phone, then press "Set up USB link" again.';
-    } else if (!hasDevice) {
-      error =
-        'No phone is visible to adb. Connect the USB cable, enable USB debugging on the phone, set the USB mode to File transfer, and accept the Allow prompt.' +
-        (lastErr ? ` adb said: ${lastErr}` : '');
-    } else {
-      error = `adb forward failed: ${lastErr || 'unknown error'}`;
+    const found = new Map();
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try {
+        sock.close();
+      } catch (_e) {}
+      resolve([...found.values()]);
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    sock.on('error', (err) => {
+      log('Link', `UDP discovery socket error: ${err.message}`);
+      clearTimeout(timer);
+      finish();
+    });
+    sock.on('message', (buf, rinfo) => {
+      try {
+        const msg = JSON.parse(buf.toString('utf8'));
+        if (!msg || msg.type !== 'vincent-phone') return;
+        if (Number.isInteger(msg.port) && msg.port !== LINK_PORT) return;
+        const host = rinfo && rinfo.address;
+        if (!host) return;
+        if (!found.has(host)) {
+          found.set(host, {
+            host,
+            device: typeof msg.device === 'string' ? msg.device : '',
+            bridgeVersion: typeof msg.bridgeVersion === 'string' ? msg.bridgeVersion : '',
+          });
+        }
+        // One answer is enough to connect; stop listening right away.
+        clearTimeout(timer);
+        finish();
+      } catch (_e) {}
+    });
+    sock.bind(0, () => {
+      try {
+        sock.setBroadcast(true);
+      } catch (_e) {}
+      const probe = Buffer.from(JSON.stringify({ type: DISCOVERY_MAGIC, v: 1 }));
+      const { broadcasts } = localNetworkInfo();
+      for (const target of broadcasts) {
+        try {
+          sock.send(probe, DISCOVERY_PORT, target, () => {});
+        } catch (_e) {}
+      }
+      log('Link', `UDP discovery probe sent to ${broadcasts.join(', ')}:${DISCOVERY_PORT}`);
+    });
+  });
+}
+
+/**
+ * Fallback when UDP broadcast is blocked (some routers isolate clients): probe
+ * port 8787 across the local /24 subnets with a bounded worker pool.
+ */
+async function discoverByScan(timeoutMs = 2800) {
+  const { subnets } = localNetworkInfo();
+  const candidates = [];
+  const seen = new Set();
+  for (const s of subnets) {
+    if (!isPrivateIpv4(s.self)) continue;
+    const order = [1];
+    for (let i = 2; i <= 254; i++) order.push(i);
+    for (const i of order) {
+      const host = `${s.base}.${i}`;
+      if (host === s.self || seen.has(host)) continue;
+      seen.add(host);
+      candidates.push(host);
     }
-    log('Adb', `forward failed with ${exe}: ${lastErr} | devices: ${list.replace(/\s+/g, ' ')}`);
-    return { ok: false, adb: exe, error, devices: list.trim() };
+    if (candidates.length >= 254 * 3) break;
   }
-  return {
-    ok: false,
-    error: 'adb was not found. Install Android SDK Platform Tools, or set the VINCENT_ADB environment variable to the full path of adb.exe. Then press "Set up USB link" again.',
+  if (!candidates.length) return [];
+  const deadline = Date.now() + timeoutMs;
+  const results = [];
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      if (Date.now() >= deadline) return;
+      const i = next++;
+      if (i >= candidates.length) return;
+      const remaining = Math.max(120, Math.min(600, deadline - Date.now()));
+      const hello = await probeHello(candidates[i], remaining);
+      if (hello) {
+        results.push({
+          host: candidates[i],
+          device: typeof hello.device === 'string' ? hello.device : '',
+          bridgeVersion: typeof hello.bridgeVersion === 'string' ? hello.bridgeVersion : '',
+          hello,
+        });
+      }
+    }
   };
+  await Promise.all(Array.from({ length: 64 }, () => worker()));
+  return results;
+}
+
+/** Find a phone on the same Wi-Fi network or phone hotspot and connect to it. */
+async function setupWifiLink() {
+  if (link.connected && link.hello && link.host) {
+    return { ok: true, host: link.host, hello: link.hello };
+  }
+  log('Link', 'Searching for a phone on the local network');
+  let candidates = await discoverByUdp(1800);
+  if (!candidates.length) {
+    log('Link', 'No UDP discovery reply; probing local subnets on port 8787');
+    candidates = await discoverByScan(2800);
+  }
+  if (!candidates.length) {
+    const error =
+      'No phone found. Check that the phone and this PC are on the same Wi-Fi network — or turn on the phone\'s mobile hotspot and connect this PC to it — then open the Vincent app on the phone and press "Find my phone" again. You can also type the address shown in the phone app below.';
+    log('Link', 'Discovery found no phone');
+    return { ok: false, error };
+  }
+  let lastErr = '';
+  for (const c of candidates.slice(0, 4)) {
+    log('Link', `Phone candidate ${c.host}${c.device ? ` · ${c.device}` : ''}`);
+    const res = await connectPhone(c.host, 5000);
+    if (res.ok) {
+      log('Link', `Phone found at ${c.host}${res.hello?.device ? ` (${res.hello.device})` : ''}`);
+      return { ok: true, host: c.host, hello: res.hello };
+    }
+    lastErr = res.error || '';
+  }
+  return { ok: false, error: lastErr || 'A phone was found but it did not answer. Keep the Vincent app open and try again.' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -879,7 +1055,7 @@ function createWindow() {
 /* ------------------------------------------------------------------ */
 
 // The preload bridge is attached to both the app window and the full-screen
-// patch window. Only the app window may drive privileged IPC (link, adb,
+// patch window. Only the app window may drive privileged IPC (link discovery,
 // Windows Color Management, display anchor); the patch window may only report
 // that it is ready to receive patch colours.
 function isMainSender(event) {
@@ -897,9 +1073,11 @@ ipcMain.handle('vincent:window', (event, action) => {
   } else if (action === 'close') win.close();
 });
 
-ipcMain.handle('vincent:link-status', (event) => (isMainSender(event) ? linkStatus() : { connected: false, hello: null, port: LINK_PORT, logFile: '' }));
-ipcMain.handle('vincent:usb-setup', (event) => (isMainSender(event) ? setupUsbLink() : FORBIDDEN()));
-ipcMain.handle('vincent:link-connect', (event) => (isMainSender(event) ? connectPhone() : FORBIDDEN()));
+ipcMain.handle('vincent:link-status', (event) =>
+  isMainSender(event) ? linkStatus() : { connected: false, hello: null, port: LINK_PORT, host: null, logFile: '' },
+);
+ipcMain.handle('vincent:wifi-setup', (event) => (isMainSender(event) ? setupWifiLink() : FORBIDDEN()));
+ipcMain.handle('vincent:link-connect', (event, host) => (isMainSender(event) ? connectPhone(host) : FORBIDDEN()));
 ipcMain.handle('vincent:link-measure', (event, msg) =>
   isMainSender(event)
     ? measureRequest(msg)
@@ -907,7 +1085,7 @@ ipcMain.handle('vincent:link-measure', (event, msg) =>
 );
 ipcMain.handle('vincent:link-end', (event) => (isMainSender(event) ? endRequest() : { ok: false }));
 ipcMain.handle('vincent:link-disconnect', (event) => {
-  if (!isMainSender(event)) return { connected: false, hello: null, port: LINK_PORT, logFile: '' };
+  if (!isMainSender(event)) return { connected: false, hello: null, port: LINK_PORT, host: null, logFile: '' };
   dropSocket('Disconnected by the user.');
   return linkStatus();
 });

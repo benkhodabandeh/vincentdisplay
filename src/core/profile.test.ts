@@ -220,7 +220,7 @@ describe('Level C channel balance', () => {
       if (sig(base) === 'vcgt') vcgt = view.getUint32(base + 4);
     }
     expect(vcgt).toBeGreaterThan(0);
-    const at = (ch: number, i: number) => view.getUint16(vcgt + 16 + (ch * VCGT_ENTRIES + i) * 2);
+    const at = (ch: number, i: number) => view.getUint16(vcgt + 18 + (ch * VCGT_ENTRIES + i) * 2);
     expect(at(0, 128)).not.toBe(at(2, 128));
     for (let ch = 0; ch < 3; ch++) {
       expect(at(ch, 128) / 65535).toBeCloseTo(correctionFor(profile, 128 / 255, ch as 0 | 1 | 2), 3);
@@ -286,7 +286,7 @@ describe('Level C channel balance', () => {
       const base = 132 + i * 12;
       if (sig(base) === 'vcgt') vcgt = view.getUint32(base + 4);
     }
-    const at = (ch: number, i: number) => view.getUint16(vcgt + 16 + (ch * VCGT_ENTRIES + i) * 2);
+    const at = (ch: number, i: number) => view.getUint16(vcgt + 18 + (ch * VCGT_ENTRIES + i) * 2);
     expect(at(0, 128)).toBe(at(1, 128));
     expect(at(1, 128)).toBe(at(2, 128));
   });
@@ -398,15 +398,16 @@ describe('Level C tone profile export', () => {
     const cprt = Buffer.from(icc.buffer, icc.byteOffset + tags.get('cprt')!.offset + 8, cprtLen).toString('latin1');
     expect(cprt).toContain('not measured');
     expect(cprt).toContain('Not certified');
-    // vcgt: 3 × 256 16-bit tables equal to the correction curve.
+    // vcgt: Apple tag header (signature, reserved, gamma type u32 = 0 table, channels, entries, entry size) + 3 × 256 16-bit tables.
     const vcgt = tags.get('vcgt')!;
     expect(sig(vcgt.offset)).toBe('vcgt');
-    expect(view.getUint16(vcgt.offset + 8)).toBe(1);
-    expect(view.getUint16(vcgt.offset + 10)).toBe(3);
-    expect(view.getUint16(vcgt.offset + 12)).toBe(VCGT_ENTRIES);
-    expect(view.getUint16(vcgt.offset + 14)).toBe(2);
-    expect(vcgt.size).toBe(16 + 3 * VCGT_ENTRIES * 2);
-    const at = (ch: number, i: number) => view.getUint16(vcgt.offset + 16 + (ch * VCGT_ENTRIES + i) * 2);
+    expect(view.getUint32(vcgt.offset + 4)).toBe(0);
+    expect(view.getUint32(vcgt.offset + 8)).toBe(0); // table type (not formula, and a full 32-bit field)
+    expect(view.getUint16(vcgt.offset + 12)).toBe(3);
+    expect(view.getUint16(vcgt.offset + 14)).toBe(VCGT_ENTRIES);
+    expect(view.getUint16(vcgt.offset + 16)).toBe(2);
+    expect(vcgt.size).toBe(18 + 3 * VCGT_ENTRIES * 2);
+    const at = (ch: number, i: number) => view.getUint16(vcgt.offset + 18 + (ch * VCGT_ENTRIES + i) * 2);
     expect(at(0, 0)).toBe(0);
     expect(at(0, VCGT_ENTRIES - 1)).toBe(65535);
     expect(at(0, 128)).toBe(at(1, 128));

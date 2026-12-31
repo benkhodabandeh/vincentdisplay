@@ -51,7 +51,6 @@ export const SOFTWARE = {
   name: BRAND.name,
   version: '0.1.0',
   creator: BRAND.creator,
-  team: BRAND.team,
   github: 'benkhodabandeh',
   repository: BRAND.repoUrl,
 };
@@ -297,7 +296,7 @@ export interface SessionResult {
   warnings: string[];
   rejectedReadings: number;
   verdict: 'pass' | 'fail' | 'diagnostic';
-  /** Present only for a live phone session over the USB link. */
+  /** Present only for a live phone session over the Wi-Fi / hotspot link. */
   live?: LiveProof;
 }
 

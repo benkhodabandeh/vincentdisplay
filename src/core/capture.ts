@@ -351,7 +351,7 @@ function buildTestPattern(): PatternPatch[] {
 export const MOBILE_TEST_PATTERN: PatternPatch[] = buildTestPattern();
 
 /* ------------------------------------------------------------------ */
-/* Link protocol (TCP over adb reverse on the real phone)               */
+/* Link protocol (TCP over the local network / hotspot on the phone)   */
 /* ------------------------------------------------------------------ */
 
 export type PcToPhone =

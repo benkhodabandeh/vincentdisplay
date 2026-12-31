@@ -11,7 +11,7 @@ import {
   type LiveProgress,
   type LiveReading,
   type LiveTransport,
-  type UsbSetupResult,
+  type WifiSetupResult,
 } from '../core/live';
 import { TARGETS, type SessionResult } from '../core/session';
 import { Chip, Note, SelectDot, Spinner } from './common';
@@ -70,7 +70,7 @@ export function LiveCalibrate({
   const [displayId, setDisplayId] = useState<number | null>(null);
   const [targetId, setTargetId] = useState('srgb');
   const [link, setLink] = useState<LinkStatus | null>(null);
-  const [linkBusy, setLinkBusy] = useState<'usb' | 'connect' | null>(null);
+  const [linkBusy, setLinkBusy] = useState<'find' | 'connect' | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rampNote, setRampNote] = useState<string | null>(null);
@@ -142,26 +142,17 @@ export function LiveCalibrate({
   const setupLink = async () => {
     const api = window.vincent;
     if (!api || linkBusy) return;
-    setLinkBusy('usb');
+    setLinkBusy('find');
     setLinkError(null);
-    const usb: UsbSetupResult = await api.usbSetup();
-    if (!usb.ok) {
-      setLinkBusy(null);
-      setLinkError(usb.error || 'The USB link could not be set up.');
-      await refreshLink();
-      notify('USB link setup failed.', 'bad');
-      return;
-    }
-    setLinkBusy('connect');
-    const res = await api.linkConnect();
+    const found: WifiSetupResult = await api.wifiSetup();
     setLinkBusy(null);
     await refreshLink();
-    if (!res.ok) {
-      setLinkError(res.error || 'The phone did not answer.');
-      notify('The phone did not answer.', 'bad');
+    if (!found.ok) {
+      setLinkError(found.error || 'No phone was found on your network.');
+      notify('No phone found.', 'bad');
       return;
     }
-    notify(`Phone connected: ${res.hello?.device ?? 'phone'}`, 'ok');
+    notify(`Phone connected: ${found.hello?.device ?? 'phone'}`, 'ok');
   };
 
   const connectOnly = async () => {
@@ -213,7 +204,7 @@ export function LiveCalibrate({
           const status = await api.linkStatus();
           if (status.connected && status.hello) return status.hello;
           const res = await api.linkConnect();
-          if (!res.ok || !res.hello) throw new Error(res.error || 'The phone did not answer. Check the USB link and try again.');
+          if (!res.ok || !res.hello) throw new Error(res.error || 'The phone did not answer. Check the Wi-Fi or hotspot connection and try again.');
           return res.hello;
         },
         request: (msg) => api.linkMeasure(msg),
@@ -326,7 +317,7 @@ export function LiveCalibrate({
               Hold <em>still.</em>
             </h1>
             <p className="lede">
-              {display?.name ?? 'Display'} → {target?.name ?? 'target'} · {hello?.device ?? 'phone'} over USB · Level C diagnostic
+              {display?.name ?? 'Display'} → {target?.name ?? 'target'} · {hello?.device ?? 'phone'} over Wi-Fi · Level C diagnostic
             </p>
           </div>
           <Chip tone="gold" pulse>
@@ -498,11 +489,11 @@ export function LiveCalibrate({
             <div className="panel-head">
               <div>
                 <div className="overline">Step 2</div>
-                <h3>Phone link</h3>
-                <p>The phone captures RAW frames. This PC solves the numbers and writes the report.</p>
+                <h3>Connect your phone</h3>
+                <p>Use your phone as the measuring camera over Wi-Fi or a mobile hotspot. No cable and no phone settings are needed.</p>
               </div>
               <Chip tone={connected ? 'ok' : 'muted'} pulse={connected}>
-                {linkBusy === 'usb' ? 'Setting up USB…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Connected' : 'Not connected'}
+                {linkBusy === 'find' ? 'Searching…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Connected' : 'Not connected'}
               </Chip>
             </div>
 
@@ -539,24 +530,17 @@ export function LiveCalibrate({
             ) : (
               <>
                 <ol className="inline-steps">
-                  <li>Connect the phone with a USB cable, unlock it and open the Vincent app.</li>
-                  <li>Allow USB debugging for this computer and choose File transfer.</li>
-                  <li>Press Set up USB link below. The status should turn Connected.</li>
+                  <li>Join the phone and this PC to the same Wi-Fi network — or turn on the phone’s mobile hotspot and join it from this PC.</li>
+                  <li>Open the Vincent app on the phone and keep it open on the Meter tab. Allow camera access when asked.</li>
+                  <li>Press <b>Find my phone</b> below. The status should turn Connected.</li>
                 </ol>
                 <details className="disclosure-inline">
-                  <summary>First time? Enable USB debugging</summary>
+                  <summary>Phone not found? Try these first</summary>
                   <ol>
-                    <li>
-                      On the phone: Settings → About phone → tap <b>Build number</b> 7 times.
-                    </li>
-                    <li>Turn on USB debugging in Settings → System → Developer options.</li>
-                    <li>Allow this computer's debugging prompt and tick “Always allow”.</li>
-                    <li>Install the Vincent Display APK, open it and allow the camera.</li>
+                    <li>Wait a few seconds and press <b>Find my phone</b> again.</li>
+                    <li>Make sure both devices are on the same Wi-Fi network name and turn off any VPN.</li>
+                    <li>No Wi-Fi? Turn on the phone’s hotspot and connect this PC to it.</li>
                   </ol>
-                  <p>
-                    “Set up USB link” runs <span className="mono">adb forward tcp:8787 tcp:8787</span> using Android SDK Platform Tools. If adb is elsewhere, set{' '}
-                    <span className="mono">VINCENT_ADB</span> to the full path of adb.exe.
-                  </p>
                 </details>
               </>
             )}
@@ -572,7 +556,7 @@ export function LiveCalibrate({
             <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
               <button type="button" className="btn primary" onClick={() => void setupLink()} disabled={linkBusy !== null}>
                 {linkBusy ? <Spinner /> : <Icon name="phone" />}
-                {linkBusy === 'usb' ? 'Setting up USB…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Set up USB link again' : 'Set up USB link'}
+                {linkBusy === 'find' ? 'Searching for your phone…' : linkBusy === 'connect' ? 'Connecting…' : connected ? 'Find my phone again' : 'Find my phone'}
               </button>
               {!connected && (
                 <button type="button" className="btn subtle" onClick={() => void connectOnly()} disabled={linkBusy !== null}>
@@ -641,7 +625,7 @@ export function LiveCalibrate({
 
           {!connected && (
             <Note tone="bad" icon="alert">
-              The phone is not connected. Go back to step 1 and press “Set up USB link”.
+              The phone is not connected. Go back to step 2 and press “Find my phone”.
             </Note>
           )}
 

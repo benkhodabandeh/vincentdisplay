@@ -15,8 +15,8 @@ import kotlin.math.max
  *
  * The UI calls down through these methods and listens for events on
  * `window.__vincentNativeEvent(json)`. The same engine serves two flows:
- *  - the PC session: commands arrive on the USB link (measure, end) and the
- *    answers go back to the PC;
+ *  - the PC session: commands arrive on the Wi-Fi / hotspot link (measure, end)
+ *    and the answers go back to the PC;
  *  - the phone's own checks: the page calls measure() for its preflight.
  *
  * Events: open, closed, error, job, reading, end, link, permission, preview, preview-state, preview-error.
@@ -40,6 +40,12 @@ class VincentBridge(
             emit(link.statusJson())
             reply(helloJson().toString())
         }
+        link.onDiscover = {
+            JSONObject()
+                .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
+                .put("bridgeVersion", BRIDGE_VERSION)
+                .put("sdk", Build.VERSION.SDK_INT)
+        }
     }
 
     private fun hasPermission(): Boolean =
@@ -51,6 +57,7 @@ class VincentBridge(
         .put("device", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
         .put("sdk", Build.VERSION.SDK_INT)
         .put("bridgeVersion", BRIDGE_VERSION)
+        .put("addresses", org.json.JSONArray(LinkServer.localAddresses()))
         .put("capabilities", engine.capabilitiesJson())
 
     @JavascriptInterface
@@ -336,7 +343,7 @@ class VincentBridge(
         const val REQUEST_CAMERA = 41
         /** Diameter of the central reading circle as a fraction of the short side. */
         const val WINDOW_FRACTION = 0.15
-        const val BRIDGE_VERSION = "1.2.0"
+        const val BRIDGE_VERSION = "1.3.0"
         const val RELEASES_API = "https://api.github.com/repos/benkhodabandeh/vincentdisplay/releases/latest"
         const val RELEASES_PAGE = "https://github.com/benkhodabandeh/vincentdisplay/releases"
 

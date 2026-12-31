@@ -330,9 +330,10 @@ export function ProfilePanel({ result, notify }: { result: SessionResult; notify
             )}
             <div style={{ marginTop: 14 }}>
               <Note tone="warn" icon="alert">
-                The button copies the profile to the Windows color folder, associates it with the display and sets it as your default profile. The correction curves (per-channel
-                only when the additivity check passed, otherwise the gray curve on all three channels) are stored inside the profile as calibration curves (vcgt). It does not
-                make the display colour-accurate: absolute colour is not measured. On a simulated session the button targets the primary display.
+                The button copies the profile to the Windows color folder, associates it with the display, sets it as your default profile, loads its correction curve now and
+                checks the curve by read-back. The curves (per-channel only when the additivity check passed, otherwise the gray curve on all three channels) are stored inside
+                the profile as standard calibration curves (vcgt). It does not make the display colour-accurate: absolute colour is not measured. On a simulated session the
+                button targets the primary display.
               </Note>
             </div>
           </>
@@ -405,8 +406,10 @@ export function ProfilePanel({ result, notify }: { result: SessionResult; notify
             browsers).
           </li>
           <li>
-            Tone curve: the active correction curves are stored as vcgt inside the ICC profile. When “Use Windows display calibration” is on, Windows loads them at sign-in. If
-            the curve is not loaded after sign-in, use a profile loader that reads vcgt, for example the DisplayCAL profile loader.
+            Tone curve: the correction curves are stored as a standard vcgt tag inside the ICC profile. Pressing <b>Set in Windows Color Management</b> loads them immediately;
+            after a by-hand install, sign out and back in (or press <b>Set in Windows Color Management</b> once) so the curve is applied. Keep <b>Use Windows display
+            calibration</b> on so Windows loads it again at sign-in. If it still does not load after sign-in, use a profile loader that reads vcgt, for example the DisplayCAL
+            profile loader.
           </li>
         </ol>
         <div className="divider" />

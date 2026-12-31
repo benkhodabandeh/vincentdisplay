@@ -37,7 +37,7 @@ Every live report carries its level label; the UI is required to keep the estima
 ```
 Display under test                         Android phone                         Windows PC
 ──────────────────                         ─────────────                         ──────────
-full-screen patch  ──light──►  RAW_SENSOR + MANUAL_SENSOR  ──USB/ADB──►  link client (127.0.0.1:8787)
+full-screen patch  ──light──►  RAW_SENSOR + MANUAL_SENSOR  ──Wi-Fi/hotspot──►  link client (phone IP:8787)
 (identity Windows ramp          AE/AWB off, ISO fixed,                   pending requestId + timeout
  while measuring)               per-frame read-back                      black subtraction, gates,
                                 centre-circle Bayer stats,                solve, report
@@ -60,9 +60,9 @@ Windows gamma ramp is saved by `electron/color-profile.ps1`, set to identity and
 
 ### 3.2 Link and matching
 
-- Newline-delimited JSON over TCP `127.0.0.1:8787`, forwarded by `adb forward tcp:8787 tcp:8787`; bridge protocol major version 1 (tested with phone bridge 1.2.0).
+- Newline-delimited JSON over TCP 8787 on the local Wi-Fi network or the phone's mobile hotspot. The PC discovers the phone with a UDP probe on 8788, falls back to probing port 8787 across the local subnet, and accepts a manually entered phone address shown in the app; bridge protocol major version 1 (current phone bridge 1.3.0).
 - Every PC `measure` attempt has a unique `requestId` and `patchId`; a reply is accepted only when both match the current pending attempt and passes numeric validation. Each attempt has a 25 s timeout; `end` has a 5 s matching timeout. The PC receive buffer is capped at 64 KiB.
-- The link is unauthenticated; see [`SECURITY.md`](../SECURITY.md).
+- The link is unauthenticated and plain JSON on the local network; use it only on a trusted Wi-Fi network or your own phone hotspot. See [`SECURITY.md`](../SECURITY.md).
 
 ### 3.3 Level C maths
 

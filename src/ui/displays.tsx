@@ -17,8 +17,8 @@ export function Displays({ onPickDisplay }: { onPickDisplay: (id: string) => voi
       </div>
 
       <Note icon="info">
-        This build ships with five virtual displays and two virtual RAW cameras, so every phase of the pipeline can be tested without hardware. Real
-        display detection (EDID), USB phone capture and hardware colorimeters are planned for the next phases.
+        This preview ships with five virtual displays and two virtual RAW cameras, so every phase of the pipeline can be tested without hardware. In the installed
+        Windows app the phone connects over Wi-Fi or a mobile hotspot; hardware colorimeters are not part of this build.
       </Note>
 
       <SectionTitle title="Virtual displays" hint="Click a display to calibrate it" />
@@ -143,12 +143,12 @@ export function Displays({ onPickDisplay }: { onPickDisplay: (id: string) => voi
         <div className="kv">
           <div>
             <div className="kv-row">
-              <span className="k">Phone RAW capture over USB (adb reverse)</span>
-              <span className="v">Phase 3–4 · planned</span>
+              <span className="k">Phone RAW capture over Wi-Fi or mobile hotspot</span>
+              <span className="v">Available in the Windows app</span>
             </div>
             <div className="kv-row">
-              <span className="k">Real USB link with patch IDs and discard on mismatch</span>
-              <span className="v">Phase 4 · planned</span>
+              <span className="k">Live phone link with patch IDs and discard on mismatch</span>
+              <span className="v">Available in the Windows app</span>
             </div>
             <div className="kv-row">
               <span className="k">Reference anchor import (CSV readings)</span>

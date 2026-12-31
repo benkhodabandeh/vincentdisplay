@@ -77,7 +77,7 @@ interface Toast {
 
 const IDLE_CHECKS: CheckRow[] = [
   { id: 'capability', title: 'Device capability', status: 'wait', summary: 'RAW_SENSOR, MANUAL_SENSOR and hardware level' },
-  { id: 'link', title: 'PC link', status: 'wait', summary: 'USB link to the PC app on port 8787' },
+  { id: 'link', title: 'PC link', status: 'wait', summary: 'Wi-Fi / hotspot link to the PC app on port 8787' },
   { id: 'permission', title: 'Camera permission', status: 'wait', summary: 'Android camera access for this app' },
   { id: 'readback', title: 'Camera open and settings read-back', status: 'wait', summary: 'Requested values against the capture result' },
 ];
@@ -128,13 +128,13 @@ function CheckDetail({ row }: { row: CheckRow }) {
   );
 }
 
-/** Live app: real RAW camera, real USB link to the PC. Runs inside the Android APK. */
+/** Live app: real RAW camera, real Wi-Fi / hotspot link to the PC. Runs inside the Android APK. */
 export function LiveApp() {
   const [tab, setTab] = useState<Tab>('meter');
   const [info, setInfo] = useState<NativeInfo | null>(null);
   const [caps, setCaps] = useState<LiveCaps>({});
   const [perm, setPerm] = useState(false);
-  const [link, setLink] = useState<LinkInfo>({ listening: false, port: 8787, connected: false });
+  const [link, setLink] = useState<LinkInfo>({ listening: false, port: 8787, connected: false, addresses: [], host: '' });
   const [cam, setCam] = useState<{ state: 'closed' | 'opening' | 'ready' | 'error'; message?: string }>({ state: 'closed' });
   const [job, setJob] = useState<JobState | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
@@ -177,7 +177,7 @@ export function LiveApp() {
     (e: NativeEvent) => {
       switch (e.type) {
         case 'link':
-          setLink({ listening: e.listening, connected: e.connected, port: e.port });
+          setLink({ listening: e.listening, connected: e.connected, port: e.port, addresses: e.addresses, host: e.host });
           break;
         case 'permission': {
           const i = native.info();
@@ -303,7 +303,7 @@ export function LiveApp() {
   const startLink = useCallback(() => {
     native.linkStart();
     setLink(native.linkStatus());
-    notify('Link started on port 8787.');
+    notify('Phone link ready on port 8787.');
   }, [notify]);
 
   const stopLink = useCallback(() => {
@@ -362,16 +362,19 @@ export function LiveApp() {
       ls = native.linkStatus();
       setLink(ls);
     }
+    const phoneAddress = ls.addresses?.[0] || ls.host || '';
     push({
       id: 'link',
       title: 'PC link',
       status: ls.listening ? 'pass' : 'fail',
       summary: ls.listening
         ? ls.connected
-          ? 'PC connected on port 8787'
-          : 'Listening on 127.0.0.1:8787 · waiting for the PC'
+          ? `PC connected on port 8787${phoneAddress ? ` · phone address ${phoneAddress}` : ''}`
+          : phoneAddress
+            ? `Ready on ${phoneAddress}:${ls.port || 8787} · waiting for the PC`
+            : `Listening on port ${ls.port || 8787} · connect this phone to Wi-Fi or turn on the hotspot`
         : 'The link is not running',
-      cause: ls.listening ? undefined : 'The local link server did not start on port 8787.',
+      cause: ls.listening ? undefined : 'The link server did not start on port 8787.',
       action: ls.listening ? undefined : 'Tap Start link on the Meter tab. If it still fails, close the app and open it again.',
     });
 
@@ -533,7 +536,8 @@ export function LiveApp() {
 
   const rawOk = !!(caps.rawSupported && caps.manualSensor && caps.cameraId);
   const phoneName = caps.phoneName || `${info?.manufacturer ?? ''} ${info?.model ?? ''}`.trim() || 'Android phone';
-  const linkLabel = link.connected ? 'PC connected' : link.listening ? 'Listening · waiting for PC' : 'Stopped';
+  const phoneAddress = link.addresses?.[0] || link.host || '';
+  const linkLabel = link.connected ? 'PC connected' : link.listening ? 'Ready · waiting for PC' : 'Stopped';
   const camLabel = !perm ? 'Needs permission' : cam.state === 'ready' ? 'Ready · RAW' : cam.state === 'opening' ? 'Opening…' : cam.state === 'error' ? 'Error' : 'Starts on first measurement';
   const activeSession = !!session && !!job;
   const ready = rawOk && perm && link.connected && placed;
@@ -542,9 +546,9 @@ export function LiveApp() {
     : !perm
       ? 'Allow camera access on this phone, then connect it to the PC.'
       : !link.listening
-        ? 'Start the local link so the PC can reach this phone.'
+        ? 'Start the phone link so the PC can reach this phone.'
         : !link.connected
-          ? 'Connect the phone to the PC with the USB cable and start the link on the PC.'
+          ? 'Keep this phone and the PC on the same Wi-Fi — or turn on this phone’s hotspot and join it from the PC. Then press “Find my phone” on the PC.'
           : !placed
             ? 'Confirm the phone is in place against the display. The PC shows the patches and solves the numbers.'
             : 'Start a session on the PC. Keep the phone still and this app open.';
@@ -640,12 +644,23 @@ export function LiveApp() {
                   </div>
                 )}
                 {link.listening && (
-                  <div className="m-status-foot">
-                    <span>Listening on 127.0.0.1:{link.port}</span>
-                    <button type="button" className="m-textbtn" onClick={stopLink}>
-                      Stop link
-                    </button>
-                  </div>
+                  <>
+                    <div className="m-status-foot">
+                      <span>
+                        {phoneAddress ? `Phone address ${phoneAddress}:${link.port}` : `Listening on port ${link.port} · not on Wi-Fi yet`}
+                      </span>
+                      <button type="button" className="m-textbtn" onClick={stopLink}>
+                        Stop link
+                      </button>
+                    </div>
+                    {!link.connected && (
+                      <p className="m-flow-text" style={{ marginTop: 10, marginBottom: 0 }}>
+                        {phoneAddress
+                          ? 'The PC finds this phone automatically when both are on the same Wi-Fi network (or the PC joins this phone’s hotspot). If it asks for an address, type the phone address above.'
+                          : 'Connect this phone to Wi-Fi, or turn on the mobile hotspot and join it from the PC, so the PC can find this phone.'}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -806,10 +821,10 @@ export function LiveApp() {
                       <PlacementArt />
                       <ol className="m-steps">
                         <li>
-                          Aim the <b>back camera</b> straight at the <b>centre of the display</b>.
+                          Aim the <b>back camera</b> straight at the <b>centre of the display</b>, 5–15 cm away.
                         </li>
                         <li>Turn the phone screen away and darken the room. Remove glare.</li>
-                        <li>Use a stand or steady hand and a cable that does not pull.</li>
+                        <li>Use a stand or a steady hand so the phone does not move.</li>
                         <li>Keep this app open until the PC finishes.</li>
                       </ol>
                     </details>
@@ -841,9 +856,9 @@ export function LiveApp() {
                       </p>
                     ) : (
                       <ol className="m-steps m-steps-plain">
-                        <li>Connect the phone to the PC with a USB cable.</li>
-                        <li>Allow USB debugging when the prompt appears.</li>
-                        <li>On the PC, open Vincent Display and press “Set up USB link”.</li>
+                        <li>Keep this phone and the PC on the same Wi-Fi — or turn on this phone’s hotspot and join it from the PC.</li>
+                        <li>Keep this app open on this screen. No cable or phone settings are needed.</li>
+                        <li>On the PC, open Vincent Display and press “Find my phone”.</li>
                       </ol>
                     )}
                     <div className="m-status-foot">
@@ -1010,7 +1025,11 @@ export function LiveApp() {
               </div>
               <div className="m-card">
                 <div className="m-kv">
-                  <Kv label="Link" value={`${linkLabel} · port ${link.port}`} tone={link.listening ? 'good' : 'bad'} />
+                  <Kv
+                    label="Link"
+                    value={`${linkLabel} · ${phoneAddress ? `${phoneAddress}:${link.port}` : `port ${link.port}`}`}
+                    tone={link.listening ? 'good' : 'bad'}
+                  />
                   <Kv label="Camera state" value={camLabel} />
                   <Kv label="Bridge version" value={info?.bridgeVersion ?? '—'} />
                   <Kv label="Android" value={`SDK ${info?.sdk ?? '—'}`} />

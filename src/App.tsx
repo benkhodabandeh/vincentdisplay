@@ -10,6 +10,7 @@ import { Chip, Note } from './ui/common';
 import { Displays } from './ui/displays';
 import { Icon, type IconName } from './ui/icons';
 import { LiveDisplays } from './ui/LiveDisplays';
+import { Onboarding } from './ui/Onboarding';
 import { Overview } from './ui/overview';
 import { Reports } from './ui/reports';
 import { Settings } from './ui/settings';
@@ -71,6 +72,7 @@ export function App() {
   const [calibrations, setCalibrations] = useState<CalibrationRecord[]>(() => loadCalibrations());
   const [anchors, setAnchors] = useState<AnchorProfile[]>(() => loadAnchors());
   const [prefs, setPrefsState] = useState<Prefs>(() => loadPrefs());
+  const [tutorialOpen, setTutorialOpen] = useState(() => !loadPrefs().onboarded);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   const [openColourId, setOpenColourId] = useState<string | null>(null);
@@ -129,6 +131,16 @@ export function App() {
     savePrefs(p);
   };
 
+  const finishTutorial = useCallback(() => {
+    setTutorialOpen(false);
+    setPrefsState((cur) => {
+      if (cur.onboarded) return cur;
+      const next = { ...cur, onboarded: true };
+      savePrefs(next);
+      return next;
+    });
+  }, []);
+
   const pickDisplay = (id: string | number) => {
     setPresetDisplayId(id);
     go('calibrate');
@@ -180,9 +192,7 @@ export function App() {
           {navButton({ id: 'settings', label: 'Settings', icon: 'settings' })}
           <div className="sidebar-credit">
             <span>v{__APP_VERSION__}</span>
-            <span title={CREDIT}>
-              {BRAND.creator} · {BRAND.team}
-            </span>
+            <span title={CREDIT}>{BRAND.creator}</span>
           </div>
         </div>
       </aside>
@@ -233,6 +243,9 @@ export function App() {
               colourReports={colourReports}
               anchorsCount={anchors.length}
               live={live}
+              prefs={prefs}
+              onPrefs={handlePrefs}
+              onReplayTutorial={() => setTutorialOpen(true)}
               onStart={() => {
                 setPresetDisplayId(null);
                 go('calibrate');
@@ -263,6 +276,8 @@ export function App() {
                 onCalibration={handleCalibration}
                 presetDisplayId={typeof presetDisplayId === 'number' ? presetDisplayId : null}
                 onPresetUsed={() => setPresetDisplayId(null)}
+                prefs={prefs}
+                onPrefs={handlePrefs}
                 notify={notify}
               />
             ) : (
@@ -283,6 +298,8 @@ export function App() {
                 onCalibration={handleCalibration}
                 presetDisplayId={typeof presetDisplayId === 'number' ? presetDisplayId : null}
                 onPresetUsed={() => setPresetDisplayId(null)}
+                prefs={prefs}
+                onPrefs={handlePrefs}
                 notify={notify}
               />
             ) : (
@@ -301,7 +318,7 @@ export function App() {
                   <Chip tone="info">Camera + factory profile</Chip>
                 </div>
                 <Note tone="warn" icon="alert">
-                  This browser preview uses simulated data only. Open the installed Windows app, connect the phone over USB and place it in front of the display to
+                  This browser preview uses simulated data only. Open the installed Windows app, connect the phone over Wi-Fi and place it in front of the display to
                   measure colour. Return to <button className="link-inline" onClick={() => go('calibrate')}>Tone check</button> or{' '}
                   <button className="link-inline" onClick={() => go('overview')}>Home</button> to try the simulator.
                 </Note>
@@ -350,6 +367,7 @@ export function App() {
                 setColourReports(clearColourReports());
               }}
               onClearAnchors={() => setAnchors(clearAnchors())}
+              onReplayTutorial={() => setTutorialOpen(true)}
               notify={notify}
             />
           )}
@@ -364,6 +382,8 @@ export function App() {
           </div>
         ))}
       </div>
+
+      {tutorialOpen && <Onboarding onDone={finishTutorial} />}
     </div>
   );
 }

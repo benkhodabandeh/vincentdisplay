@@ -8,6 +8,10 @@ export interface LinkInfo {
   listening: boolean;
   port: number;
   connected: boolean;
+  /** Phone IPv4 addresses on Wi-Fi / hotspot, most likely first. */
+  addresses?: string[];
+  /** First usable phone address, shown on the PC when needed. */
+  host?: string;
 }
 
 export interface NativeInfo {
@@ -70,7 +74,7 @@ export type NativeEvent =
   | NativeErrorEvent
   | { type: 'job'; patchId: number; label: string; index: number; total: number; exposureMs: number; frames: number }
   | { type: 'end'; ok: boolean; readings: number; durationMs: number }
-  | { type: 'link'; listening: boolean; port: number; connected: boolean }
+  | { type: 'link'; listening: boolean; port: number; connected: boolean; addresses?: string[]; host?: string }
   | { type: 'permission'; camera: boolean; requestCode: number }
   | { type: 'preview'; image: string; width: number; height: number }
   | { type: 'preview-state'; on: boolean; width?: number; height?: number }
@@ -193,8 +197,8 @@ export const native = {
   },
   linkStatus(): LinkInfo {
     const b = bridge();
-    if (!b) return { listening: false, port: 8787, connected: false };
-    return parse<LinkInfo>(b.linkStatus(), { listening: false, port: 8787, connected: false });
+    if (!b) return { listening: false, port: 8787, connected: false, addresses: [], host: '' };
+    return parse<LinkInfo>(b.linkStatus(), { listening: false, port: 8787, connected: false, addresses: [], host: '' });
   },
   requestPermission(): void {
     bridge()?.requestPermission();

@@ -7,7 +7,8 @@
 #   set     - install the ICC into the Windows color folder, make it the
 #             default profile of the target display (per-user scope), and
 #             optionally load a gamma ramp (768 uint16 values, R/G/B x 256)
-#   restore - make an already installed profile the default again
+#   restore - make an already installed profile the default again and load
+#             that profile's own vcgt curve (or identity when it has none)
 #   install - copy the ICC into the color folder only (used elevated)
 #   ramp-clear  - save the display's current gamma ramp to -RampFile, set the
 #                 gamma ramp to identity and confirm it by read-back
@@ -313,6 +314,63 @@ public static class VincentColorProfiles
         return m;
     }
 
+    // Read the Apple 'vcgt' calibration table from an ICC profile, if it has a
+    // valid one. Layout: 'vcgt' signature (4), reserved (4), gamma type u32
+    // (0 = table; 1 = formula), channels u16, entries u16, entry size u16,
+    // then big-endian channel tables. Returns 768 entries (256 per channel,
+    // resampled when the profile table has a different length) or null.
+    static ushort[] ReadVcgtRamp(string path)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            byte[] b = File.ReadAllBytes(path);
+            if (b.Length < 132 || b[36] != (byte)'a' || b[37] != (byte)'c' || b[38] != (byte)'s' || b[39] != (byte)'p') return null;
+            uint tagCount = ((uint)b[128] << 24) | ((uint)b[129] << 16) | ((uint)b[130] << 8) | b[131];
+            if (tagCount == 0 || tagCount > 256 || 132 + tagCount * 12 > b.Length) return null;
+            int off = -1, len = 0;
+            for (uint i = 0; i < tagCount; i++)
+            {
+                int e = 132 + (int)i * 12;
+                if (b[e] == (byte)'v' && b[e + 1] == (byte)'c' && b[e + 2] == (byte)'g' && b[e + 3] == (byte)'t')
+                {
+                    uint o = ((uint)b[e + 4] << 24) | ((uint)b[e + 5] << 16) | ((uint)b[e + 6] << 8) | b[e + 7];
+                    uint l = ((uint)b[e + 8] << 24) | ((uint)b[e + 9] << 16) | ((uint)b[e + 10] << 8) | b[e + 11];
+                    if (o > (uint)b.Length || l > (uint)b.Length || o + l > (uint)b.Length) return null;
+                    off = (int)o; len = (int)l;
+                    break;
+                }
+            }
+            if (off < 0 || len < 18) return null;
+            if (!(b[off] == (byte)'v' && b[off + 1] == (byte)'c' && b[off + 2] == (byte)'g' && b[off + 3] == (byte)'t')) return null;
+            uint gammaType = ((uint)b[off + 8] << 24) | ((uint)b[off + 9] << 16) | ((uint)b[off + 10] << 8) | b[off + 11];
+            if (gammaType != 0) return null; // only table type is handled
+            int channels = (b[off + 12] << 8) | b[off + 13];
+            int entries = (b[off + 14] << 8) | b[off + 15];
+            int entrySize = (b[off + 16] << 8) | b[off + 17];
+            if (channels != 3 || entries < 2 || entries > 65535 || entrySize != 2) return null;
+            if (18 + channels * entries * entrySize > len) return null;
+            ushort[] ramp = new ushort[768];
+            for (int ch = 0; ch < 3; ch++)
+            {
+                for (int i = 0; i < 256; i++)
+                {
+                    double pos = i * (entries - 1) / 255.0;
+                    int i0 = (int)Math.Floor(pos);
+                    int i1 = Math.Min(entries - 1, i0 + 1);
+                    double t = pos - i0;
+                    int o0 = off + 18 + (ch * entries + i0) * 2;
+                    int o1 = off + 18 + (ch * entries + i1) * 2;
+                    double v0 = (b[o0] << 8) | b[o0 + 1];
+                    double v1 = (b[o1] << 8) | b[o1 + 1];
+                    ramp[ch * 256 + i] = (ushort)Math.Round(v0 + (v1 - v0) * t);
+                }
+            }
+            return ramp;
+        }
+        catch { return null; }
+    }
+
     // Create a device context for this exact GDI display only. GetDC(NULL)
     // always returns the primary display, so it is never used as a fallback:
     // writing a ramp through it would hit the wrong monitor.
@@ -389,6 +447,51 @@ public static class VincentColorProfiles
             if (Math.Abs((int)a[i] - (int)b[i]) > 1) return false;
         }
         return true;
+    }
+
+    // After restoring another default profile, load that profile's own
+    // calibration table (or identity when it has none) so the screen matches
+    // the profile Windows now uses instead of keeping the previous curve.
+    static void ApplyRestoredRamp(string gdiName, string profilePath, Dictionary<string, object> result, List<string> steps)
+    {
+        ushort[] ramp = ReadVcgtRamp(profilePath);
+        bool identity = ramp == null;
+        if (identity)
+        {
+            ramp = new ushort[768];
+            for (int ch = 0; ch < 3; ch++) for (int i = 0; i < 256; i++) ramp[ch * 256 + i] = (ushort)(i * 257);
+        }
+        if (string.IsNullOrEmpty(gdiName))
+        {
+            result["rampApplied"] = false;
+            result["rampVerified"] = false;
+            steps.Add("Display tone curve not updated: no display device name.");
+            return;
+        }
+        int err = 0;
+        bool written = WriteRamp(gdiName, ramp, out err);
+        result["rampApplied"] = written;
+        if (!written)
+        {
+            result["rampVerified"] = false;
+            result["rampError"] = err;
+            steps.Add("The restored profile is set, but Windows refused the " + (identity ? "identity" : "profile") + " tone curve (gamma ramp error " + err + "). It will load at sign-in.");
+            return;
+        }
+        ushort[] verify = new ushort[768];
+        int rerr = 0;
+        bool match = ReadRamp(gdiName, verify, out rerr) && SameRamp(verify, ramp);
+        result["rampVerified"] = match;
+        if (match)
+        {
+            steps.Add(identity
+                ? "The restored profile has no calibration curve; the display tone curve is reset to identity."
+                : "The restored profile's own tone curve is loaded on the display now and confirmed by read-back.");
+        }
+        else
+        {
+            steps.Add("Windows accepted the restored profile's tone curve, but read-back " + (rerr == 0 ? "does not match within one code." : "failed (error " + rerr + ")."));
+        }
     }
 
     static Dictionary<string, object> RampRun(string action, Disp d, string rampFile, Dictionary<string, object> result, List<string> steps)
@@ -671,6 +774,10 @@ public static class VincentColorProfiles
             result["rampApplied"] = false;
             result["rampVerified"] = false;
             steps.Add("Gamma ramp not applied because Windows did not make the profile the display default.");
+        }
+        else if (action == "restore")
+        {
+            ApplyRestoredRamp(d.GdiName, Path.Combine(colorDir, name), result, steps);
         }
         else
         {

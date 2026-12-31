@@ -741,12 +741,20 @@ function chadBlock(m: Mat3): Uint8Array {
   });
 }
 
-/** Apple `vcgt` tag with three 256-entry 16-bit tables (R, G, B). */
+/**
+ * Apple `vcgt` tag with three 256-entry 16-bit tables (R, G, B).
+ * Layout (big-endian): 'vcgt' signature (4), reserved (4), gamma type u32
+ * (0 = table, 1 = formula), channel count u16 (3), entry count u16, entry
+ * size u16 (2), then the channel tables. The gamma type must be a u32: writing
+ * it as a u16 (or as 1 for a table) produces a header Windows and the standard
+ * vcgt loaders cannot parse, so the calibration curve is silently ignored.
+ */
 function vcgtBlock(r: Uint16Array, g: Uint16Array, b: Uint16Array): Uint8Array {
   const count = r.length;
-  return block(16 + count * 2 * 3, (w) => {
+  return block(18 + count * 2 * 3, (w) => {
     w.sig('vcgt').u32(0);
-    w.u16(1).u16(3).u16(count).u16(2); // table type, 3 channels, entry count, 2 bytes per entry
+    w.u32(0); // gamma type: 0 = table
+    w.u16(3).u16(count).u16(2); // 3 channels, entry count, 2 bytes per entry
     for (const table of [r, g, b]) for (let i = 0; i < count; i++) w.u16(table[i]);
   });
 }

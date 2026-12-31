@@ -110,14 +110,13 @@ export function MobileSettings({ live }: { live: boolean }) {
 
       <div className="m-sec">
         <h2>About</h2>
-        <span>{BRAND.team}</span>
+        <span>{BRAND.name}</span>
       </div>
       <div className="m-card">
         <div className="m-kv">
           <Kv label="App" value={`${BRAND.name} · ${live ? 'Android capture app' : 'Browser simulator'}`} />
           <Kv label="Version" value={`v${__APP_VERSION__}`} />
           <Kv label="Developer" value={BRAND.creator} />
-          <Kv label="Team" value={BRAND.team} />
         </div>
         <p className="m-flow-text" style={{ marginBottom: 10 }}>
           {CREDIT}.

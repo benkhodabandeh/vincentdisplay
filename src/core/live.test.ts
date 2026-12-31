@@ -456,7 +456,7 @@ describe('runLiveSession', () => {
   it('refuses a failed handshake', async () => {
     const phone = fakePhone();
     const transport: LiveTransport = { ...phone.transport, hello: async () => ({ type: 'hello', ok: false }) };
-    await expect(run(transport)).rejects.toThrow(/handshake/);
+    await expect(run(transport)).rejects.toThrow(/did not answer/);
   });
 
   it('stops at the next patch when the session is cancelled', async () => {

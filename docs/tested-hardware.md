@@ -13,7 +13,7 @@ phones and displays through the **Hardware report** issue template.
 | Display anchor | Factory ICC profile `ASUS_VivoBook_Pro_16X_OLED_N7600PC_ATNA60YV02_0_19-09-2022.icm` with matching EDID |
 | Phone | Google Pixel 7a, Android 17 (SDK 37) |
 | Phone camera | Back camera 0, hardware level FULL, `RAW_SENSOR` + `MANUAL_SENSOR`, 10-bit RGGB, 4624 × 3472 |
-| Link | USB cable, `adb forward tcp:8787 tcp:8787`, bridge protocol 1.2.0 |
+| Link | Wi-Fi / phone hotspot, TCP 8787 with UDP discovery 8788, bridge protocol 1.3.0 (the 0.1.0 release used a USB cable and `adb forward` with bridge 1.2.0) |
 | Build tools | Node 22, JDK 21, Gradle 8.11.1, Android SDK platform 35 / build-tools 35.0.0 |
 
 What ran on this setup:
@@ -39,7 +39,7 @@ What ran on this setup:
 | Android phone | Android 10+ (minSdk 29), built against Android 15 (SDK 35). The back camera must expose `RAW_SENSOR` and `MANUAL_SENSOR`. Phones without both are refused before any reading. |
 | Browser preview | Any modern browser. It is a simulator and never touches real hardware. |
 | Build | Node.js ≥ 20, npm, JDK 17+, Android SDK platform 35 and build-tools 35.0.0 for the APK. |
-| `adb` | Android platform-tools, only for live phone sessions. Found via `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk` or `PATH`. |
+| Network | Phone and PC on the same Wi-Fi network, or the PC connected to the phone's mobile hotspot. No USB cable, USB debugging, `adb` or phone settings are required. |
 
 ## Not tested yet
 
@@ -47,7 +47,8 @@ Do not assume these work:
 
 - Other RAW-capable phones, other camera hardware layers, 12-bit RAW or
   non-RGGB colour filters; Android 10–16; battery saver or screen-off during
-  long sessions; USB hubs and wireless adb.
+  long sessions; guest or captive-portal Wi-Fi networks that isolate clients,
+  corporate VPNs, and phones with several active network interfaces.
 - External monitors, LCD/IPS and Mini-LED panels, TVs; multi-monitor or
   mixed-DPI setups; display hot-plug or display ID changes; portrait
   orientation; refresh rates other than 60 Hz.
