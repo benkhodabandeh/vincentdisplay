@@ -49,10 +49,8 @@ Khodabandeh under the Greeni™ AI team.
 - Added project `LICENSE` (proprietary, all rights reserved), the Greeni™ AI
   attribution, and `THIRD_PARTY_NOTICES.md`.
 - Added GitHub Actions CI (`npm run check` + Android JVM tests).
-- Added README, contributing guide, architecture map, measurement validation,
-  compatibility matrix, feature/control matrix, security review, licensing
-  inventory, production-readiness report, remediation log and release
-  checklist.
+- Added README, contributing guide, architecture overview, measurement
+  validation and tested-hardware notes.
 
 ### Known limitations
 

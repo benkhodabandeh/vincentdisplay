@@ -98,7 +98,7 @@ Full contributor instructions, release steps and troubleshooting: [`docs/CONTRIB
 Builds are attached to [GitHub Releases](https://github.com/benkhodabandeh/vincentdisplay/releases). Release notes always state the signing state and the known limits of the build.
 
 > [!WARNING]
-> The Windows portable executable is **unsigned** — Windows SmartScreen will warn on first launch. The Android APK is signed with a local production key. Read [`docs/production-readiness-report.md`](docs/production-readiness-report.md) and [`docs/release-checklist.md`](docs/release-checklist.md) before you rely on a binary.
+> The Windows portable executable is **unsigned** — Windows SmartScreen will warn on first launch. The Android APK is signed with the project's own key. Read [`docs/tested-hardware.md`](docs/tested-hardware.md) and [`SECURITY.md`](SECURITY.md) before you rely on a binary.
 
 ## Project layout
 
@@ -110,7 +110,7 @@ src/patch/     Full-screen patch page for the display under test
 src/assets/    Embedded sample photo for the before/after profile preview
 electron/      Electron main/preload, PowerShell colour and anchor helpers
 android/       Android project (Kotlin source, Gradle wrapper, web assets synced from dist/)
-docs/          Architecture, validation, security, licensing, release docs and screenshots
+docs/          Architecture, measurement validation, tested hardware, contributing guide and screenshots
 ```
 
 `dist/`, `release/`, `android/app/src/main/assets/www/`, `android/keystore*` and `android/local.properties` are local build artefacts and ignored by Git.
@@ -119,17 +119,11 @@ docs/          Architecture, validation, security, licensing, release docs and s
 
 | Document | Purpose |
 |---|---|
-| [`docs/measurement-validation.md`](docs/measurement-validation.md) | Measurement chain, equations, assumptions, limits |
-| [`docs/architecture.md`](docs/architecture.md) | Modules, data flow, platform integration |
-| [`docs/production-readiness-report.md`](docs/production-readiness-report.md) | Verdict, scorecard, findings, evidence |
-| [`docs/audit-2026-12-30.md`](docs/audit-2026-12-30.md) | Measurement and calibration audit, real-device Level B results |
-| [`docs/compatibility-matrix.md`](docs/compatibility-matrix.md) | Tested hardware/OS and known limits |
-| [`docs/feature-control-matrix.md`](docs/feature-control-matrix.md) | Screen/control inventory and verification status |
-| [`docs/security-privacy-review.md`](docs/security-privacy-review.md) | Threat model, data handling, findings |
-| [`docs/licensing-inventory.md`](docs/licensing-inventory.md) | Dependencies, fonts, assets, provenance |
-| [`docs/remediation-log.md`](docs/remediation-log.md) | Work items, changes, tests, evidence |
-| [`docs/release-checklist.md`](docs/release-checklist.md) | Release gates and commands |
-| [`CHANGELOG.md`](CHANGELOG.md) · [`SECURITY.md`](SECURITY.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Release notes, security policy, third-party notices |
+| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Setup, build, tests, signing, live test workflow and where to change what |
+| [`docs/architecture.md`](docs/architecture.md) | Modules, data flow, phone link protocol, platform integration |
+| [`docs/measurement-validation.md`](docs/measurement-validation.md) | Measurement chain, equations, trust levels, assumptions and limits |
+| [`docs/tested-hardware.md`](docs/tested-hardware.md) | The tested setup, requirements and untested areas |
+| [`CHANGELOG.md`](CHANGELOG.md) · [`SECURITY.md`](SECURITY.md) · [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | Release notes, security and privacy policy, third-party notices |
 
 ## Honest status
 
@@ -142,7 +136,7 @@ These limits are shown inside the app, in reports and in exported ICC profile te
 
 ## Data and privacy
 
-Everything stays on the PC and the phone. Reports, preferences and anchors live in browser `localStorage`; logs live in `%APPDATA%\Vincent Display\logs\vincent.log` and `/sdcard/Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log`. Display settings change only when you press **Set in Windows Color Management** in a report's Profile tab. See [`docs/security-privacy-review.md`](docs/security-privacy-review.md).
+Everything stays on the PC and the phone. Reports, preferences and anchors live in browser `localStorage`; logs live in `%APPDATA%\Vincent Display\logs\vincent.log` and `/sdcard/Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log`. Display settings change only when you press **Set in Windows Color Management** in a report's Profile tab. See [`SECURITY.md`](SECURITY.md) for the trust boundaries and data handling.
 
 ## Credits
 

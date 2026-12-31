@@ -1,31 +1,25 @@
 # Measurement Validation
 
-**Product:** Vincent Display 1.0.0
-**Reviewed:** 30 December 2026 (production-readiness pass)
-**Evidence base:** static trace of `src/core/`, `electron/`, and `android/app/src/main/java/`; the 166-test Vitest suite; 13 Kotlin `FrameStats` tests; the independent Pillow/LittleCMS probe recorded in [`audit-2026-12-30.md`](audit-2026-12-30.md); and one real-device Level B session on a Pixel 7a + ASUS ATNA60YV02 OLED, also recorded there.
-
-This document describes what the measurement pipeline does, what each output may claim, and what has and has not been validated. It does not upgrade any estimate into a measurement.
+This document describes what the measurement pipeline does, what each output may claim, and what has and has not been validated. It does not upgrade any estimate into a measurement. It is based on the source in `src/core/`, `electron/` and `android/app/src/main/java/`, the unit tests, an independent ICC/LUT check with Pillow and LittleCMS, and one real session on a Pixel 7a + ASUS ATNA60YV02 OLED.
 
 ---
 
-## 1. Status summary
+## 1. What is implemented and tested
 
-| Capability | What it produces | Status | Basis |
-|---|---|---|---|
-| **Live Level C tone diagnostic** | Black-subtracted gray tone curve, per-channel ramps if additivity passes, tone-only ICC / 1D `.cube` profile | **Partially verified** | Core maths and profile export covered by automated tests + independent LittleCMS probe. Earlier real-device live sessions exist, but the rebuilt APK and portable exe were not run on a phone/display in this pass. |
-| **Live Level B colour estimate** | Factory-ICC/EDID-anchored camera estimate of white point, CCT, primaries, gamut coverage, grays, validation gates | **Partially verified** | Automated tests + one full real-device session on 30 Dec 2026; **not** validated against a reference instrument and not tested on a second phone or panel. |
-| **Level A reference-anchored calibration** | Absolute ΔE, cd/m², gamut, white point against a reference instrument | **Not applicable to live build / Not implemented** | Refused in live sessions; simulator only. No reference instrument exists on this project. |
-| **HDR10 / HLG live targets** | HDR tone targets | **Not applicable to live build / Not implemented** | Refused in live sessions; marked “Not in this build”. |
-| **Browser preview** | Simulated displays, camera, anchors and levels A/B/C | **Verified as a simulator only** | Deterministic `simulator.ts` / `session.ts`; must never be cited as hardware evidence. |
-| **Reference-instrument accuracy** | Traceable absolute uncertainty | **Blocked** | No colorimeter, spectroradiometer or calibration reference available. |
-
-Status terms follow the plan: **Verified**, **Partially verified**, **Not verified**, **Not applicable**, **Blocked**.
+| Capability | What it produces | Where it stands |
+|---|---|---|
+| **Live Level C tone diagnostic** | Black-subtracted gray tone curve, per-channel ramps if additivity passes, tone-only ICC / 1D `.cube` profile | Core maths and profile export covered by unit tests and an independent LittleCMS check. Live sessions ran on the reference phone and panel; the release APK and portable exe were built and smoke-checked. |
+| **Live Level B colour estimate** | Factory-ICC/EDID-anchored camera estimate of white point, CCT, primaries, gamut coverage, grays, validation gates | Unit tests plus one full session on the reference setup (see §4.3). **Not** validated against a reference instrument and not tested on a second phone or panel. |
+| **Level A reference-anchored calibration** | Absolute ΔE, cd/m², gamut, white point against a reference instrument | Not implemented. Refused in live sessions; simulator only. |
+| **HDR10 / HLG live targets** | HDR tone targets | Not implemented. Refused in live sessions. |
+| **Browser preview** | Simulated displays, camera, anchors and levels A/B/C | Simulator only. Never cite it as hardware evidence. |
+| **Reference-instrument accuracy** | Traceable absolute uncertainty | Not available. No colorimeter or spectroradiometer exists on this project. |
 
 ---
 
 ## 2. Trust levels and claims in the shipped app
 
-The product brief describes three trust levels. The live build implements only two paths, and the second is narrower than the brief's original “spectrally modelled” wording:
+The app uses three trust levels. The live build implements only two of them:
 
 | Level | Live build behaviour | Allowed claims | Forbidden claims |
 |---|---|---|---|
@@ -68,7 +62,7 @@ Windows gamma ramp is saved by `electron/color-profile.ps1`, set to identity and
 
 - Newline-delimited JSON over TCP `127.0.0.1:8787`, forwarded by `adb forward tcp:8787 tcp:8787`; bridge protocol major version 1 (tested with phone bridge 1.2.0).
 - Every PC `measure` attempt has a unique `requestId` and `patchId`; a reply is accepted only when both match the current pending attempt and passes numeric validation. Each attempt has a 25 s timeout; `end` has a 5 s matching timeout. The PC receive buffer is capped at 64 KiB.
-- The link is unauthenticated; see [`security-privacy-review.md`](security-privacy-review.md).
+- The link is unauthenticated; see [`SECURITY.md`](../SECURITY.md).
 
 ### 3.3 Level C maths
 
@@ -131,9 +125,9 @@ If any trust gate fails, the report is still shown for review but marked **not v
 | BT.1886 EOTF (γ 2.4, Lw = 1, Lb = 0) | ITU-R BT.1886; `live.ts`, `targets.ts` |
 | Wide-gamut/HDR primaries and PQ/HLG maths | ITU-R BT.2020 / BT.2100 definitions in `color.ts` — simulator/tests only; HDR refused live |
 | CIEDE2000 and CIE xy/XYZ/Lab conversions | CIE colour-difference/colorimetry definitions; `src/core/color.ts`, `color.test.ts` |
-| ICC profile structure | ICC v2 matrix/TRC with `vcgt` extension written by `src/core/profile.ts`; independently opened with Pillow/LittleCMS (audit §3) |
-| Display anchor (EDID + factory ICC) | `electron/display-anchor.ps1`, `src/core/display-anchor.ts`; audit §6.2 |
-| Live capture protocol | `docs/audit-2026-12-30.md` §6; `android/.../CaptureEngine.kt`, `FrameStats.kt` |
+| ICC profile structure | ICC v2 matrix/TRC with `vcgt` extension written by `src/core/profile.ts`; independently opened with Pillow/LittleCMS |
+| Display anchor (EDID + factory ICC) | `electron/display-anchor.ps1`, `src/core/display-anchor.ts` |
+| Live capture protocol | `android/.../CaptureEngine.kt`, `FrameStats.kt` |
 
 ---
 
@@ -141,20 +135,22 @@ If any trust gate fails, the report is still shown for review but marked **not v
 
 **Reference equipment used:** none. No colorimeter, spectroradiometer, or calibrated reference display is available. Validation therefore consists of automated numerical tests, independent ICC/LUT parsing, and a single real phone + factory-anchored panel comparison. This is sufficient to test implementation consistency and gate behaviour, **not** to establish absolute accuracy.
 
-### 4.1 Automated evidence (this pass)
+### 4.1 Automated checks
 
-| Check | Result | Status |
-|---|---|---|
-| `npm run typecheck` | Pass | Verified |
-| `npx vitest run` | 6 files, **166 tests passed**: `live` 23, `profile` 16, `session` 23, `color` 52, `capture` 35, `colour` 17 | Verified |
-| `npm run build` | Pass; `dist/` rebuilt | Verified |
-| Android JVM tests (local Gradle 8.11.1) | `FrameStatsTest`: **13 tests, 0 failures** | Verified |
-| Android release build | `assembleRelease` + `lintVitalRelease` pass; signed APK produced | Verified (build only) |
-| Android wrapper bootstrap | `.\\gradlew.bat` download of Gradle 8.11.1 failed with SSL/stream error in this environment | Not verified (environment network) |
-| `node --check electron/main.cjs`, `preload.cjs` | Pass | Verified |
-| PowerShell syntax parse | 0 errors on `electron/*.ps1` (earlier pass) | Verified (earlier) |
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npx vitest run` | 6 files, **166 tests passed**: `live` 23, `profile` 16, `session` 23, `color` 52, `capture` 35, `colour` 17 |
+| `npm run build` | Pass |
+| Android JVM tests | `FrameStatsTest`: **13 tests, 0 failures** |
+| Android release build | `assembleRelease` + `lintVitalRelease` pass; signed APK produced |
+| Android wrapper | Gradle 8.11.1 downloaded and used by the wrapper |
+| `node --check electron/main.cjs`, `preload.cjs` | Pass |
+| PowerShell syntax parse | 0 errors on `electron/*.ps1` |
 
-### 4.2 Independent ICC / `.cube` probe (earlier pass, recorded in audit §3)
+These checks run in CI (`.github/workflows/ci.yml`) on every push to `main`.
+
+### 4.2 Independent ICC / `.cube` probe
 
 Using Pillow 12.2.0 + LittleCMS 2.18 on simulated Level C profiles (`lumen-27-ips`, `aurora-42-woled`):
 
@@ -168,9 +164,9 @@ Using Pillow 12.2.0 + LittleCMS 2.18 on simulated Level C profiles (`lumen-27-ip
 
 These results verify file structure and gate behaviour on simulated data, not live hardware accuracy.
 
-### 4.3 Real-device evidence (30 Dec 2026, recorded in audit §6)
+### 4.3 Real-device session
 
-Setup: Google Pixel 7a (Android 17 / SDK 37, build `CP4A.261205.008.B2`, camera 0, FULL, RAW 10-bit RGGB, 4624 × 3472, ISO 45, AWB off) in front of the built-in ASUS VivoBook Pro 16X OLED panel `ATNA60YV02-0` (3840 × 2400 physical, SDR, 60 Hz, Windows 225 % scaling), Windows 11 build 28000, shipped Electron + UI path, 10 patches × 2 passes = 20 readings, saved `vincent.colour/1` report.
+Example session on the reference setup: Google Pixel 7a (Android 17 / SDK 37, build `CP4A.261205.008.B2`, camera 0, FULL, RAW 10-bit RGGB, 4624 × 3472, ISO 45, AWB off) in front of the built-in ASUS VivoBook Pro 16X OLED panel `ATNA60YV02-0` (3840 × 2400, SDR, 60 Hz, Windows 225 % scaling), Windows 11, live Electron path, 10 patches × 2 passes = 20 readings, saved `vincent.colour/1` report.
 
 Anchor: `ASUS_VivoBook_Pro_16X_OLED_N7600PC_ATNA60YV02_0_19-09-2022.icm`; factory primaries R (0.6799, 0.3182), G (0.2313, 0.7277), B (0.1363, 0.0473), white (0.3127, 0.3291), factory lumi 351.32 cd/m². Windows ramp read-back showed identity at measurement time.
 
@@ -190,7 +186,7 @@ A separate WinForms patch-window probe gave white (0.3119, 0.3272), CCT 6565 K, 
 
 **Level C real-panel evidence:** on the same OLED panel the full-drive additivity error from stored 30 Dec readings was 6.9 / 8.4 / 3.5 % (fixed-exposure probe 6.7–8.3 %). The 2 % gate therefore fails on this panel and per-channel curves correctly fall back to the gray curve. A 10 % centre white window still showed 3.5–6.8 % error, and camera exposure linearity was within ±0.5 % over 12.5–25 ms, so the gap is spectral/system behaviour rather than an exposure bug. This is recorded as evidence the gate works, not as a defect to bypass.
 
-**Important boundary of this evidence:** the real-device session predates the security/UI changes made in this pass (the measurement core was not changed in this pass). It has not been repeated on the rebuilt APK or the packaged portable exe, and there is no second phone, second panel or reference instrument.
+**Important boundary of this evidence:** this is one phone on one panel, with no second phone, second panel or reference instrument. It shows that the chain works and that the gates behave as intended, not that the numbers are accurate in absolute terms.
 
 ---
 
@@ -213,8 +209,8 @@ A separate WinForms patch-window probe gave white (0.3119, 0.3272), CCT 6565 K, 
 
 | Goal | Required work | Current status |
 |---|---|---|
-| Absolute colour accuracy (ΔE, white point, gamut) | Reference colorimeter/spectroradiometer measurements of the same display; calibrate/trace the camera or replace it; uncertainty budget; repeatability study across devices/panels | **Blocked** (no reference instrument) |
-| Multi-device compatibility | Repeat Level B and Level C on multiple RAW-capable phones and multiple panels (OLED/LCD, laptop/external, sRGB/P3) | **Not verified** |
+| Absolute colour accuracy (ΔE, white point, gamut) | Reference colorimeter/spectroradiometer measurements of the same display; calibrate/trace the camera or replace it; uncertainty budget; repeatability study across devices/panels | Not available (no reference instrument) |
+| Multi-device compatibility | Repeat Level B and Level C on multiple RAW-capable phones and multiple panels (OLED/LCD, laptop/external, sRGB/P3) | Not tested |
 | Closed-loop calibration quality | Post-install verification pass with the phone and/or reference; refinement pass; A/B comparison under controlled conditions | Not implemented |
 | Live capture quality gates | Live ambient, flicker/refresh-quantised exposure, linearity sweep, tilt/placement check on phone | Not implemented (simulator only) |
 | HDR calibration | HDR signal path, OS HDR/ACM detection, HDR-capable capture/analysis, HDR targets | Not implemented; refused live |

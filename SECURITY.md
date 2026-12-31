@@ -46,5 +46,18 @@ Out of scope:
 - No telemetry, accounts, analytics or network uploads exist. Camera frames
   stay on the phone; only small numeric patch readings cross the USB link.
 
-See [`docs/security-privacy-review.md`](docs/security-privacy-review.md) for the
-full threat model and findings.
+## Data and privacy
+
+- No account, telemetry, analytics or network upload. The only network call is
+  the manual **Check for updates** button, which reads the latest release tag
+  from GitHub.
+- Reports, preferences and anchors stay in the app's local storage on the PC.
+  Logs stay on the PC (`%APPDATA%\Vincent Display\logs\vincent.log`) and on the
+  phone (`Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log`).
+- Camera frames stay on the phone. Only small numeric patch readings cross the
+  USB link.
+- Data leaves the device only when the user exports a report, ICC or `.cube`
+  file, or copies the JSON to the clipboard.
+- Known hardening gaps: the phone link is plain, unauthenticated JSON on
+  loopback; the Windows exe is unsigned; the PowerShell helpers run with
+  `-ExecutionPolicy Bypass` from a temporary copy.

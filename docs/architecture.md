@@ -1,8 +1,5 @@
 # Architecture Overview
 
-**Product:** Vincent Display 1.0.0
-**Last reviewed:** 30 December 2026 (production-readiness pass)
-
 Vincent Display is three deliverable programs built from one repository:
 
 1. **Windows desktop app** (Electron) — owns displays, full-screen patch window, Windows Color Management, EDID/ICC anchor discovery, reports and profiles.
@@ -60,6 +57,8 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 | `color.ts` | sRGB/XYZ/xy/Lab conversions, CIEDE2000, ΔE ITP, PQ, BT.1886, Bradford adaptation, gamut coverage. |
 | `targets.ts` | Target definitions (SDR tone curves/white targets; HDR targets defined but refused in live sessions). |
 | `math.ts`, `lut.ts` | Matrix/linear algebra helpers; 3D LUT construction and `.cube` writer (simulated anchored sessions) and 1D LUT writer (Level C). |
+| `brand.ts` | Shared name, credit and trust-level wording used by the desktop and Android UI. |
+| `update.ts` | Repository links, release check result type and version comparison. |
 | `simulator.ts` | Virtual displays, virtual RAW phones and anchor profiles for the browser preview and deterministic tests. |
 | `session.ts` | Anchored A/B/C simulator pipeline: warm-up, preflight, measurement, solve, correction, verification, gates; exports `additivityFromFullDrives()` shared with live logic. |
 | `live.ts` | Live Level C session: wire types, 40-patch pattern (15 gray + 24 channel + 1 drift white), black subtraction, exposure prediction, `requestId`/`patchId` matching, full-drive additivity gate, warnings. |
@@ -77,10 +76,10 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 - `calibrate.tsx` — **simulated** A/B/C session flow (display → target → anchor → run → result).
 - `LiveCalibrate.tsx` — **live** Level C flow (setup → target → session → result): USB link, display choice, placement guide, session run, ramp-guard errors.
 - `ColourMeasure.tsx` — **live** Level B flow (setup → run → result): display, phone link, anchor discovery/selection, placement, measurement, saving a colour report.
-- `ColourReportView.tsx`, `ProfilePanel.tsx`, `SamplePreview.tsx`, `results.tsx`, `reports.tsx` — report rendering, per-tab detail (accuracy, tone, profile, gates, details), export (JSON, ICC, `.cube`), Windows Color Management install/restore, report history.
+- `ColourReportView.tsx`, `ProfilePanel.tsx`, `SamplePreview.tsx`, `results.tsx`, `reports.tsx` — report rendering, per-tab detail (accuracy, tone, profile, gates, details), export (JSON, ICC, `.cube`), Windows Color Management install/restore, report history. `SamplePreview.tsx` draws the before/after split picture from `src/assets/sample-scene.jpg` (embedded as a data URL so the canvas stays readable in Electron) and falls back to a painted scene if the photo cannot load.
 - `displays.tsx` / `LiveDisplays.tsx` — virtual hardware (preview) / real displays + log path (live).
 - `PlacementGuide.tsx`, `charts.tsx`, `common.tsx`, `icons.tsx`, `util.ts` — shared presentation and SVG chart/glyph components (no external images).
-- `settings.tsx` — about, data-on-device controls, diagnostics log path (live), simulator pacing (preview).
+- `settings.tsx` — about, update check (GitHub latest release via `window.vincent.checkUpdate`), repository link, data-on-device controls, diagnostics log path (live), simulator pacing (preview).
 
 ### 1.3 Electron shell (`electron/`)
 
@@ -88,7 +87,8 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
   - creates the frameless main window (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) and the full-screen patch window with the same sandbox flags;
   - **IPC sender validation** — all privileged `ipcMain.handle` channels accept calls only from the main window's `webContents`; the patch window may only report `patch-ready`; navigation and new windows are denied (external `http(s)` links open in the OS browser);
   - **phone link client** — TCP client to `127.0.0.1:8787`, newline-delimited JSON (`hello`, `measure`, `reading`, `error`, `end`, `ping`), pending map keyed by `requestId`, per-request timeouts (25 s measure, 5 s end), 64 KiB receive-buffer cap, stale-socket guards;
-  - **adb setup** — `adb (removed)/forward --remove`, `adb forward tcp:8787 tcp:8787`, actionable error classification (not found, no device, unauthorized, offline); adb located via `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, `PATH`;
+  - **adb setup** — `adb forward --remove tcp:8787`, `adb forward tcp:8787 tcp:8787`, actionable error classification (not found, no device, unauthorized, offline); adb located via `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, `PATH`;
+  - **update check** — `checkForUpdate()` reads the latest GitHub release of `benkhodabandeh/vincentdisplay` with `electronNet.request` and returns the tag and page URL to the renderer (covers both `index.html` and mobile); external `http(s)` links from the UI open in the default browser via `openExternal`;
   - **patch window + ramp guard** — before a patch window opens, the current gamma ramp is saved to a unique `session-ramp-*.bin`, set to identity and confirmed by read-back; on refusal no window opens; restore on close/quit with per-display recovery markers (`ramp-guard-<id>.json`) for crash recovery; `powerSaveBlocker` prevents display sleep while patches are shown; explicit display targets never fall back to the primary display;
   - **Windows Color Management** — copies `color-profile.ps1` out of `app.asar` to `%TEMP%\vincent-color` and runs it via PowerShell 5.1 (`-NoProfile -ExecutionPolicy Bypass`), passing ICC bytes as a validated temp file and optional 768×2-byte ramp; returns structured JSON results;
   - **anchor discovery** — copies `display-anchor.ps1` to temp and runs it, parsing EDID/ICC candidates (read-only).
@@ -98,13 +98,13 @@ A pure TypeScript core (`src/core/`) is shared by all three and is the only plac
 
 ### 1.4 Android capture app (`android/`)
 
-- `MainActivity.kt` — `Activity` hosting a `WebView` (JS + DOM storage enabled; file/content access disabled; remote debugging enabled only for debuggable builds) loading `https://appassets.androidplatform.net/assets/www/mobile.html` via `WebViewAssetLoader`; injects `VincentNative`; forwards native events to the page; requests `CAMERA` permission.
-- `VincentBridge.kt` — `@JavascriptInterface` surface (`info`, `capabilities`, `open`, `close`, `measure`, `previewStart/Stop`, `linkStart/Stop`, `linkStatus`, `requestPermission`, `log`, `logPath`, `logTail`) and `handleLinkLine` for phone-side protocol messages; enforces busy/validation/requestId rules; bridge protocol version 1.2.0.
+- `MainActivity.kt` — `Activity` hosting a `WebView` (JS + DOM storage enabled; file/content access disabled; remote debugging enabled only for debuggable builds) loading `https://appassets.androidplatform.net/assets/www/mobile.html` via `WebViewAssetLoader`; injects `VincentNative`; forwards native events to the page; requests `CAMERA` permission; keeps the screen on during a session; opens external links in the system browser.
+- `VincentBridge.kt` — `@JavascriptInterface` surface (`info`, `capabilities`, `open`, `close`, `measure`, `previewStart/Stop`, `linkStart/Stop`, `linkStatus`, `requestPermission`, `checkUpdate`, `log`, `logPath`, `logTail`) and `handleLinkLine` for phone-side protocol messages; enforces busy/validation/requestId rules; bridge protocol version 1.2.0. `checkUpdate()` fetches the latest GitHub release on a worker thread and emits an `update` event to the page.
 - `CaptureEngine.kt` (1121 lines) — Camera2 RAW (`RAW_SENSOR`) session, manual exposure/ISO with read-back verification per frame, AWB lock, aberration off, linear tonemap, post-RAW boost 100, stale-result dropping, settle frames, per-patch statistics; optional preview stream on the normal camera mode.
 - `FrameStats.kt` (237 lines) — Bayer-aware centre-circle reading area (2×2 quads fully inside circle), trimmed mean, fractional black level, clipping count, noise/std-error, multi-frame aggregation; tested by `FrameStatsTest` (13 tests).
 - `LinkServer.kt` (175 lines) — loopback TCP server on port 8787, newline-delimited JSON request/reply dispatcher, monotonic generation guard so a stopping server cannot clobber a newer one.
 - `VincentLog.kt` — bounded file logger under the app's external files dir.
-- Build: `android/app/build.gradle.kts` (compileSdk/targetSdk 35, minSdk 29, versionCode 2 / versionName 1.0.0, `isDebuggable = false`, optional release signing from `android/keystore.properties` or `VINCENT_KEYSTORE_*` env vars), `syncWebAssets` Gradle task copies `dist/mobile.html` + `dist/assets/**` into `app/src/main/assets/www` before every build. Gradle wrapper 8.11.1 committed.
+- Build: `android/app/build.gradle.kts` (compileSdk/targetSdk 35, minSdk 29, versionCode 3 / versionName 0.1.0, `isDebuggable = false`, optional release signing from `android/keystore.properties` or `VINCENT_KEYSTORE_*` env vars), `syncWebAssets` Gradle task copies `dist/mobile.html` + `dist/assets/**` into `app/src/main/assets/www` before every build. Gradle wrapper 8.11.1 committed.
 
 ### 1.5 Patch page (`src/patch/`)
 
@@ -167,7 +167,7 @@ mobile.html (LiveApp) ── window.VincentNative.method(...) ──► VincentB
                                                      (evaluateJavascript on UI thread)
 ```
 
-Live tabs: **Meter** (placement, open/close camera, start/stop link, camera preview, preflight/capture), **Checks** (dark-frame noise, RAW checks, log tail), **Device** (capabilities, camera details, placement). A plain browser preview of `mobile.html` renders `SimApp` (simulator only).
+Live tabs: **Meter** (placement, open/close camera, start/stop link, camera preview, preflight/capture), **Checks** (dark-frame noise, RAW checks, log tail), **Device** (capabilities, camera details, placement), **Settings** (installed version, GitHub update check, repository link, credit and privacy note). A plain browser preview of `mobile.html` renders `SimApp` (simulator only).
 
 ---
 
@@ -203,12 +203,12 @@ PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure
 | Dependency / integration | Where | Risk / note |
 |---|---|---|
 | Electron 37 + Chromium | desktop shell | sandboxed renderers, context isolation; unsigned binary |
-| PowerShell 5.1 + Win32 P/Invoke (`mscms`, `gdi32`, `user32`, registry) | `electron/*.ps1` | Windows-only; scripts run with ExecutionPolicy Bypass from temp; no admin required for per-user ICC/ramp (per audit §5) |
+| PowerShell 5.1 + Win32 P/Invoke (`mscms`, `gdi32`, `user32`, registry) | `electron/*.ps1` | Windows-only; scripts run with ExecutionPolicy Bypass from temp; no admin required for per-user ICC/ramp |
 | `adb` (Android platform-tools) | `setupUsbLink()` | external binary; discovered via env/SDK/PATH; USB debugging required |
 | Camera2 `RAW_SENSOR` + `MANUAL_SENSOR` | `CaptureEngine.kt` | phone must expose both; UI refuses unsupported cameras |
 | Android WebView + `androidx.webkit` AssetLoader | `MainActivity.kt` | page served on `https://appassets.androidplatform.net`; no cleartext HTTP |
 | React 19 / Vite 6 / TypeScript 5.9 / Vitest 3 | UI + core | build-time only; no runtime network |
-| Fonts via `@fontsource*` (Inter, JetBrains Mono, Instrument Serif) | bundled `dist/assets/*.woff2` | SIL OFL 1.1; notices not yet bundled with binaries |
+| Fonts via `@fontsource*` (Inter, JetBrains Mono, Instrument Serif) | bundled `dist/assets/*.woff2` | SIL OFL 1.1; `LICENSE` and `THIRD_PARTY_NOTICES.md` are copied into the packaged exe resources |
 
 ---
 
@@ -225,6 +225,6 @@ PC accepts bridge major version 1.x. Limits: 64 KiB receive buffer, 25 s measure
 
 - Very large single files (`electron/main.cjs`, `CaptureEngine.kt`, `src/core/session.ts`) mix several concerns; splitting link client / ramp guard / Windows helper / capture session would improve reviewability.
 - No JSON-schema validation library on either end of the link (manual checks only) and no protocol version negotiation beyond bridge version.
-- No lint/format gate, no coverage reporting, no CI.
-- No CSP meta/header in packaged HTML pages.
+- No lint/format gate and no coverage reporting. CI runs typecheck, unit tests, the web build and the Android JVM tests.
+- Built pages carry a Content-Security-Policy meta tag; Electron does not send a CSP response header, and `style-src` still allows inline styles.
 - UI state and persistence are untested by automated tests (no DOM test harness).

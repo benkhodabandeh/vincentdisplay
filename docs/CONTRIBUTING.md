@@ -1,234 +1,225 @@
 # Contributing and Build Guide
 
-**Product:** Vincent Display 1.0.0 — developed by Benyamin Khodabandeh under the Greeni™ AI team.
-**Last updated:** 31 December 2026 (GitHub-ready pass)
+Vincent Display 0.1.0 — developed by Benyamin Khodabandeh under the Greeni™ AI
+team.
 
-> The repository is now a Git repository (`main` branch) with CI in
-> `.github/workflows/ci.yml`, a proprietary `LICENSE` and
-> `THIRD_PARTY_NOTICES.md`. Statements below that say “not a Git repository”
-> or “no CI workflow” describe the earlier audit passes and are kept as history.
+Read [measurement-validation.md](measurement-validation.md) and
+[tested-hardware.md](tested-hardware.md) first. They explain what the tool may
+claim and which hardware has actually been tested.
 
-This guide explains how to set up, build, test and manually exercise the project. Read the [production readiness report](production-readiness-report.md) and [measurement validation](measurement-validation.md) first: the project is **not ready for public release** and several operations (display calibration, signing, hardware tests) are deliberately restricted.
+## Ground rules
 
----
+1. **Keep the claims honest.** Level C is an unanchored diagnostic. Level B is
+   a camera + factory-profile estimate. Never add wording that presents either
+   as a colorimeter or certified measurement. Level A and HDR live paths are
+   not implemented; keep them refused.
+2. **Keep the simulator labelled.** The browser preview uses virtual hardware.
+   Never use a simulator result as evidence for real hardware.
+3. **Never commit secrets.** `android/keystore.properties`, `*.jks`,
+   `android/local.properties`, `dist/`, `release/` and phone build assets are
+   gitignored. Keep them out of Git.
+4. **Do not loosen a gate to make a test pass.** Full-drive additivity ≤ 2 %,
+   clipped-reading rejection, `requestId` matching, strict display targeting
+   and gamma-ramp read-back are safety and honesty checks.
+5. **Do not change display settings or delete user data during tests** unless
+   that is the test you mean to run. A live session saves and restores the
+   gamma ramp; make sure it is restored before you finish.
+6. **Keep changes small and run `npm run check` before you open a pull
+   request.**
 
-## 1. Ground rules
+## Requirements
 
-1. **Preserve honesty.** Level C is an unanchored diagnostic. Level B is a camera + factory-profile estimate. Never add wording or UI that presents either as a colorimeter/certified measurement. Level A and HDR live paths are not implemented; keep them refused.
-2. **Do not replace measured results with simulated ones.** The browser preview runs on virtual hardware and must remain clearly labelled. Tests may use deterministic fixtures, but real-device evidence must state its hardware and build.
-3. **Do not commit or publish secrets or third-party material.** Never commit `android/keystore.properties`, `*.jks`, `android/local.properties`, `reverse/`, `.cloud-attachments/` or `.freebuff/`. Do not publish `(removed)/reference-material/` or the `(removed)` notes without owner/legal clearance.
-4. **Do not loosen a safety gate to make a test pass.** Additivity ≤ 2 %, clipped-reading rejection, requestId matching, strict display targeting and ramp read-back are safety/honesty invariants.
-5. **Do not change OS/display settings or delete user data during tests** unless that is the explicit manual test you have been authorised to run. Live gamma-ramp manipulation must be performed consciously on the chosen display.
-6. **Evidence over assertion.** Record the command and result; distinguish Verified / Partially verified / Not verified / Not applicable / Blocked.
-7. **Small, reversible changes.** The workspace is not a Git repository at the time of writing; back up or initialise version control under owner control before large edits.
-
----
-
-## 2. Requirements
-
-### Desktop / core
-
-| Tool | Requirement | Tested here |
+| Tool | Needed for | Version used |
 |---|---|---|
-| OS | Windows 10/11 x64 | Windows 11 build 10.0.28000 x64 |
-| Node.js | ≥ 20 (`package.json` engines) | 22.23.1 |
-| npm | Included with Node | 12.0.2 |
-| PowerShell | Windows PowerShell 5.1 for helper scripts | Present |
-| Android SDK platform-tools (`adb`) | Only for live phone sessions; not needed to build | Present under SDK dir, not on PATH |
+| Windows 10/11 x64, PowerShell 5.1 | Desktop app and helpers | Windows 11 |
+| Node.js ≥ 20, npm | Web UI, core, tests, Electron | Node 22.23.1 |
+| JDK 17+ | Android build | Temurin 21 |
+| Android SDK platform 35, build-tools 35.0.0 | Android build | 35.0.0 |
+| Gradle | Android build | Wrapper pinned to 8.11.1 |
+| `adb` (Android platform-tools) | Live phone sessions only | Any recent version |
 
-### Android build
-
-| Tool | Requirement | Tested here |
-|---|---|---|
-| JDK | 17+ (Temurin 21 used) | Temurin 21 |
-| Android SDK | Platform 35, Build-Tools 35.0.0 | Default per-user SDK location (`%LOCALAPPDATA%\Android\Sdk`) |
-| Gradle | Wrapper 8.11.1 (or compatible local Gradle 8.11.1) | Local Gradle 8.11.1 binary; wrapper bootstrap failed in this environment |
-
-Set the Android SDK location either in `android/local.properties` (gitignored):
+Point the Android build at your SDK in `android/local.properties` (gitignored):
 
 ```properties
 sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk
 ```
 
-or via `ANDROID_HOME` / `ANDROID_SDK_ROOT`.
+or set `ANDROID_HOME` / `ANDROID_SDK_ROOT`.
 
-`adb` discovery in the desktop app checks `VINCENT_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `%LOCALAPPDATA%\Android\Sdk`, then `PATH`.
-
----
-
-## 3. Install and run
+## Install, test and run
 
 From the repository root:
 
 ```powershell
-npm ci                 # exact dependencies from package-lock.json
-npm run check          # typecheck + 166 Vitest tests + production build
+npm ci                 # install exact dependencies from the lockfile
+npm run check          # typecheck + 166 unit tests + production web build
 ```
-
-### Common scripts
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Vite dev server at `http://127.0.0.1:5173` (browser **simulator** preview; no hardware) |
-| `npm run build` | `tsc --noEmit && vite build` → `dist/` |
-| `npm run typecheck` | Strict TypeScript check, no emit |
-| `npm run test` | `vitest run` (6 test files, 166 tests) |
-| `npm run check` | typecheck, tests, build in sequence |
-| `npm run preview` | Vite preview server of `dist/` |
-| `npm run desktop` | Start Electron against built `dist/` (`electron .`); run `npm run build` first |
-| `npm run desktop:dev` | Electron pointing at `VINCENT_DEV_URL=http://127.0.0.1:5173`; start `npm run dev` first |
-| `npm run dist:win` | Build + electron-builder portable Windows x64 exe into `release/` |
+| `npm run dev` | Vite dev server at `http://127.0.0.1:5173` (browser simulator, no hardware) |
+| `npm run build` | Typecheck and build the web UI into `dist/` |
+| `npm run typecheck` | Strict TypeScript check |
+| `npm run test` | Vitest unit tests (`src/core/*.test.ts`) |
+| `npm run preview` | Serve the built `dist/` locally |
+| `npm run desktop` | Run Electron against the built `dist/` (run `npm run build` first) |
+| `npm run desktop:dev` | Electron against the Vite dev server (start `npm run dev` first) |
+| `npm run dist:win` | Build and package `release/Vincent-Display-<version>-portable.exe` |
 
-There is **no lint script**, no coverage threshold and no CI workflow yet. TypeScript is strict with `noUnusedLocals`/`noUnusedParameters`; keep it clean.
+The build injects `__APP_VERSION__` from `package.json`. Keep `package.json`,
+`android/app/build.gradle.kts` (`versionName`/`versionCode`) and
+`CHANGELOG.md` in step.
 
-The Vite build injects `__APP_VERSION__` from `package.json` `"version"` (used by desktop and mobile UI). Keep `package.json` version, Android `versionName`, and release notes aligned.
+Where each mode runs:
 
-### What runs where
+- Browser (`npm run dev` / `npm run preview`) → simulator UI only. No camera,
+  no anchor, no Windows integration.
+- Electron (`npm run desktop` or packaged exe) → live desktop app with real
+  displays, the patch window, the phone link and the PowerShell helpers.
+- Android APK → the WebView picks the live UI when `window.VincentNative`
+  exists. The same page in a plain browser shows the simulator.
 
-- `npm run dev` / `npm run preview` in a browser → `src/ui` preview shell and `mobile.html` simulator; **no** real anchor, camera or Windows integration.
-- `npm run desktop` / packaged exe → Electron with `window.vincent.live = true`, real display enumeration, patch window, link client, PowerShell helpers.
-- Android APK → `main.tsx` picks `LiveApp` when `window.VincentNative` exists; a plain browser shows `SimApp`.
+## Android build and tests
 
----
-
-## 4. Android build and tests
-
-The Android project lives in `android/`. Its Gradle `syncWebAssets` task copies `dist/mobile.html` and `dist/assets/**` into `android/app/src/main/assets/www/` before build tasks, so **build the web app first**.
+Gradle copies `dist/mobile.html` and `dist/assets/**` into
+`android/app/src/main/assets/www/` before every build, so build the web app
+first:
 
 ```powershell
-# from repository root
 npm run build
-
-# from android/ (or use -p android from root)
 cd android
-.\gradlew.bat testDebugUnitTest --console=plain
+.\gradlew.bat testDebugUnitTest --console=plain   # 13 JVM tests (FrameStats)
 .\gradlew.bat assembleDebug --console=plain
-.\gradlew.bat assembleRelease --console=plain
+.\gradlew.bat assembleRelease --console=plain     # signed when signing is configured
 ```
 
-- Wrapper: `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar` and `.properties` pin Gradle 8.11.1. The first wrapper run downloads `gradle-8.11.1-bin.zip` from `services.gradle.org`; this failed with an SSL/stream error in the build environment used for this pass. If that happens, use a locally installed Gradle 8.11.1:
-  `gradle -p android testDebugUnitTest --console=plain` (equivalent tasks).
-- `testDebugUnitTest` runs `FrameStatsTest` (13 JVM tests). There are **no instrumentation or UI tests** yet.
-- Release build runs `lintVitalRelease`; newer AGP may need to download `com.android.tools.lint:lint-gradle:31.7.3` on first online build (not available offline).
+If the wrapper cannot download Gradle, use a local Gradle 8.11.1:
+`gradle -p android testDebugUnitTest --console=plain`.
 
-### Release signing configuration
+### Release signing
 
-`android/app/build.gradle.kts` reads:
+`android/app/build.gradle.kts` reads signing from:
 
-- `android/keystore.properties` (gitignored), keys: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`; `storeFile` is resolved relative to `android/`; or
-- environment variables: `VINCENT_KEYSTORE_FILE`, `VINCENT_KEYSTORE_PASSWORD`, `VINCENT_KEY_ALIAS`, `VINCENT_KEY_PASSWORD`.
+- `android/keystore.properties` (gitignored): `storeFile` (relative to
+  `android/`), `storePassword`, `keyAlias`, `keyPassword`; or
+- environment variables `VINCENT_KEYSTORE_FILE`, `VINCENT_KEYSTORE_PASSWORD`,
+  `VINCENT_KEY_ALIAS`, `VINCENT_KEY_PASSWORD`.
 
-If no configuration exists, Gradle warns and produces an **unsigned** release APK. Never put credentials in `build.gradle.kts` or any tracked file.
+Without either, Gradle builds an unsigned release APK. Back up the keystore
+and passwords somewhere safe: an app update must be signed with the same key.
 
-**Do not use the existing local keystore for public releases.** The key material predates this pass and must be treated as compromised; rotate it with owner approval, then remove the old `keystore.properties` and keystore under a controlled process. Release build settings: `isDebuggable = false`, versionCode 2, versionName 1.0.0, minify off.
-
-Verify a built APK:
+Check a built APK (replace `35.0.0` with your build-tools version):
 
 ```powershell
 $bt = "$env:LOCALAPPDATA\Android\Sdk\build-tools\35.0.0"
-& "$bt\aapt2.exe" dump xmltree android\app\build\outputs\apk\release\app-release.apk --file AndroidManifest.xml |
-  Select-String 'debuggable|versionName|versionCode|uses-permission' -Context 0,1
+& "$bt\aapt2.exe" dump badging android\app\build\outputs\apk\release\app-release.apk |
+  Select-String 'package:|uses-permission'
 & "$bt\apksigner.bat" verify --print-certs android\app\build\outputs\apk\release\app-release.apk
 ```
 
-Expected for a good release build: no `debuggable` attribute (i.e. false), version 1.0.0/code 2, only CAMERA + INTERNET permissions, and `apksigner verify` succeeds.
+A good release build has no `debuggable` attribute, only `CAMERA` and
+`INTERNET` permissions, and passes `apksigner verify`.
 
----
-
-## 5. Desktop packaging
+## Desktop packaging
 
 ```powershell
 npm run dist:win
 ```
 
-This runs `npm run build` then `electron-builder --win portable --x64`, writing `release/Vincent-Display-1.0.0-portable.exe` (and `builder-debug.yml`). The artifact is **unsigned** unless a Windows code-signing certificate is configured in the build environment; the electron-builder log will say signing is skipped. Portable exe launches were smoke-tested for boot only — run a real hardware pass before claiming a release is validated.
-
-Smoke-launch safely (from an elevated or normal shell; kills only the processes it started):
+This packages `release/Vincent-Display-<version>-portable.exe` (portable x64).
+`LICENSE` and `THIRD_PARTY_NOTICES.md` are copied into the package resources.
+The exe is unsigned unless a Windows code-signing certificate is configured in
+the build environment. To smoke-test a build:
 
 ```powershell
-$p = Start-Process -FilePath (Resolve-Path 'release\Vincent-Display-1.0.0-portable.exe') -PassThru
+$p = Start-Process -FilePath (Resolve-Path 'release\Vincent-Display-0.1.0-portable.exe') -PassThru
 Start-Sleep -Seconds 12
 Get-Content "$env:APPDATA\Vincent Display\logs\vincent.log" -Tail 20
 & taskkill /PID $p.Id /T /F
-# also stop any leftover "Vincent Display" child processes if present
 ```
 
----
+## Live test with a phone and a PC
 
-## 6. Manual live-test workflow (phone + PC)
+You need a RAW-capable Android phone, USB debugging and a display you are
+allowed to test. A spare or secondary display is safest.
 
-Used only when you have a RAW-capable Android phone, USB debugging and a display you are authorised to test.
-
-1. Build the web assets (`npm run build`) and Android APK (`assembleDebug` or `assembleRelease`); install it on the phone (`adb install -r <apk>`). Grant camera permission.
-2. On the phone, open the app → **Meter**; keep the app open. Tap **Start link** if needed (listens on `127.0.0.1:8787`).
-3. On the PC: `adb devices` should list the phone as `device`. The desktop app can run `adb forward tcp:8787 tcp:8787` via **Set up USB link**; manually that is:
-   `adb forward tcp:8787 tcp:8787`.
-4. Start the desktop app (`npm run desktop`, or the packaged exe). On **Overview**, use **Set up USB link**; check device/camera/bridge info.
-5. **Level C:** Calibrate → choose display under test (not your primary by accident) → choose SDR target → confirm placement → start. The patch window fills the target display; Windows gamma ramp is saved/set to identity with read-back; do not move the phone or room lighting. Watch for ramp-guard refusal or gate warnings.
-6. **Level B:** Colour → choose display → read anchor (factory ICC/EDID) → confirm placement → **Start colour measurement** (10 patches × 2 passes). Read the trust gates, warnings and “estimate, not colorimeter” notice.
-7. **Profile (Level C only):** Results/Reports → Profile → export ICC / `.cube`, or **Set in Windows Color Management**. Use **Restore** to return to the previous default profile.
-8. After testing, disconnect/close the apps. Confirm the gamma ramp was restored (the app logs ramp restore; if the app crashed, the next start should recover `ramp-guard-<id>.json`). Do not leave the test display stuck on an identity ramp.
-
-Test on a spare/secondary display where possible; the app intentionally refuses to fall back to the primary display if an explicit target is missing.
+1. Build and install the app: `npm run build`, then
+   `cd android && .\gradlew.bat assembleRelease` and
+   `adb install -r app\build\outputs\apk\release\app-release.apk`. Grant camera
+   permission.
+2. Open the Vincent app on the phone and keep it on the **Meter** tab.
+3. Connect the phone by USB. On the PC, `adb devices` should show the phone as
+   `device`.
+4. Start the desktop app and press **Set up USB link** on Home. Check the
+   camera and bridge line.
+5. **Level C:** press **Calibration**, pick the display under test, pick a
+   target, confirm phone placement and start. The patch window fills the
+   target display and the gamma ramp is saved, set to identity and read back.
+   Do not move the phone or change the room light.
+6. **Level B:** open **Colour estimate**, pick the display, read the factory
+   anchor, confirm placement and start. Read the trust gates and warnings.
+7. **Profile (Level C only):** open the report's **Profile** tab to export the
+   ICC file or `.cube` LUT, or press **Set in Windows Color Management**. Use
+   **Restore** to bring back the previous default profile.
+8. Close the apps. The log shows the ramp restore. If the app crashed, the
+   next start recovers the saved ramp from `ramp-guard-<id>.json`.
 
 ### Troubleshooting
 
-| Symptom | Likely cause / action |
+| Symptom | Likely cause and fix |
 |---|---|
-| `adb` not found | Install Android platform-tools; set `VINCENT_ADB` or put `adb` on `PATH`; SDK default discovery is `%LOCALAPPDATA%\Android\Sdk`. |
-| Phone shows `unauthorized` / `offline` | Unlock phone, accept USB debugging prompt, switch USB mode to File transfer, replug. |
-| Link reports connection refused/timeout | Keep Vincent app open on phone; tap **Start link**; re-run **Set up USB link**; check another process is not using port 8787. |
-| “This camera cannot take meter readings” | Phone lacks RAW_SENSOR/MANUAL_SENSOR or Camera2 exposes none; use a supported RAW-capable phone. |
-| Ramp-guard refusal | Windows/GDI refused identity ramp or read-back; close other colour tools (f.lux, Night Light, vendor utilities, HDR/ACM), retry; session is intentionally refused. |
-| Release APK unsigned | No `keystore.properties` / env vars found; configure signing (new rotated key for public releases). |
-| Gradle wrapper download fails | Network/proxy/SSL blocking `services.gradle.org`; use local Gradle 8.11.1 or pre-populate `~/.gradle/wrapper/dists`. |
-| `lintVitalRelease` cannot resolve `lint-gradle` offline | Run once online or pre-cache dependencies; build was verified online in this environment. |
-| No display anchor for Colour | Display has no usable EDID/ICC; app may fall back to nominal EDID primaries with warning, or refuse if none. App-generated/tone-only profiles are rejected as anchors. |
+| `adb` not found | Install Android platform-tools, add `adb` to `PATH` or set `VINCENT_ADB`. |
+| Phone shows `unauthorized` or `offline` | Unlock the phone, accept the USB debugging prompt, choose File transfer, replug. |
+| Link connection refused or timeout | Keep the Vincent app open on the Meter tab; run **Set up USB link** again; check nothing else uses port 8787. |
+| "This camera cannot take meter readings" | The phone lacks `RAW_SENSOR` or `MANUAL_SENSOR`. Use a supported phone. |
+| Ramp-guard refusal | Windows refused the identity ramp or its read-back. Close other colour tools (f.lux, Night Light, vendor utilities), turn off HDR/ACM, retry. |
+| Release APK is unsigned | No `keystore.properties` or `VINCENT_KEYSTORE_*` variables found. Configure signing. |
+| Gradle wrapper download fails | Network or proxy blocks `services.gradle.org`. Use local Gradle 8.11.1 or pre-fill `~/.gradle/wrapper/dists`. |
+| No display anchor for Colour estimate | The display has no usable EDID/ICC. The app may use nominal EDID primaries with a warning, or refuse. |
 
----
+## Where to change what
 
-## 7. Where to change what
-
-| Change type | Files | Tests to add/update |
+| Change | Files | Checks |
 |---|---|---|
-| Colour science / measurement maths | `src/core/color.ts`, `camera-colour.ts`, `live.ts`, `colour-session.ts`, `session.ts`, `profile.ts` | Unit tests in matching `*.test.ts`; preserve gate semantics; update `docs/measurement-validation.md` and audit notes |
-| Desktop UI | `src/ui/*.tsx`, `store.ts` | No DOM harness yet — add component tests if introducing one; manually verify copy honesty |
-| Electron main / IPC / link | `electron/main.cjs`, `preload.cjs` | `node --check`; add link tests if extracted; re-run smoke launch |
-| Windows helper | `electron/color-profile.ps1`, `display-anchor.ps1` | PowerShell parse check; manual display/anchor test; never silently target primary |
-| Android capture | `android/app/src/main/java/com/benkhodabandeh/vincent/*.kt` | Add JVM tests for pure logic (see `FrameStatsTest`); compile with Gradle; manual device test |
-| Android bridge/link protocol | `VincentBridge.kt`, `LinkServer.kt`, `electron/main.cjs` | Bump `BRIDGE_VERSION` only with compatibility consideration; keep PC major-version check and requestId contract aligned |
-| Build/packaging/signing | `package.json`, `vite.config.ts`, `android/app/build.gradle.kts` | No secrets in source; verify `assembleRelease`, manifest, signature, `dist:win` |
+| Colour science, measurement maths | `src/core/color.ts`, `camera-colour.ts`, `live.ts`, `colour-session.ts`, `session.ts`, `profile.ts` | Unit tests in matching `*.test.ts`; keep gate logic intact; update `docs/measurement-validation.md` |
+| Desktop UI | `src/ui/*.tsx`, `store.ts` | No DOM test harness yet; check wording and run the browser preview |
+| Electron main, IPC, link client | `electron/main.cjs`, `preload.cjs`, `src/types.d.ts` | `node --check electron/main.cjs electron/preload.cjs`; smoke-launch the app |
+| Windows helper scripts | `electron/color-profile.ps1`, `display-anchor.ps1` | PowerShell parse check; test on a spare display; never fall back to the primary display |
+| Android capture | `android/app/src/main/java/com/benkhodabandeh/vincent/*.kt` | JVM tests for pure logic (`FrameStatsTest`); Gradle build; device test |
+| Android bridge, link protocol | `VincentBridge.kt`, `LinkServer.kt`, `electron/main.cjs` | Change `BRIDGE_VERSION` only with a compatibility plan; keep `requestId` handling aligned |
+| Branding, version, update check | `src/core/brand.ts`, `src/core/update.ts`, `src/mobile/MobileSettings.tsx`, `src/ui/settings.tsx`, `package.json` | Keep PC and phone wording in step |
+| Build, packaging, signing | `package.json`, `vite.config.ts`, `android/app/build.gradle.kts` | No secrets in source; verify release APK and exe |
 
-### Protocol change checklist
+### Phone link notes
 
-- PC currently accepts phone bridge major version `1` (`bridgeVersion` 1.2.0). Changing major breaks compatibility.
-- Every `measure` needs unique `requestId` + `patchId`; phone must echo both in `reading`/`error`; `end` echoes its `requestId`.
-- Keep numeric validation and bounded receive buffer on the PC; keep busy/validation rejects on the phone.
-- Do not add new message types without schema validation on both ends.
+- The PC accepts bridge major version `1` (currently 1.2.0). A major bump
+  breaks compatibility with older phone builds.
+- Every `measure` needs a unique `requestId` and `patchId`; the phone echoes
+  both in `reading` and `error`, and in `end`.
+- Keep numeric validation and the 64 KiB receive limit on the PC, and the
+  busy/validation checks on the phone.
+- Add a new message type only with validation on both ends.
 
----
+## Checks before a pull request
 
-## 8. Testing and evidence policy
+```powershell
+npm run check                          # typecheck, tests, build
+node --check electron/main.cjs
+node --check electron/preload.cjs
+cd android; .\gradlew.bat testDebugUnitTest --console=plain
+```
 
-- `npm run check` must pass before any hand-off.
-- Android JVM tests and release build must pass; if only local Gradle is available, state that and record the wrapper failure honestly.
-- For any claim in docs/reports, label:
-  - **Verified** — reproduced by a command/test or real run recorded here.
-  - **Partially verified** — some evidence exists but scope is limited (e.g. boot only, simulated profile, prior build).
-  - **Not verified** — implemented/traced but not executed.
-  - **Not applicable** — genuinely out of scope (e.g. Level A live).
-  - **Blocked** — requires hardware, reference instrument, credentials or owner/legal decision.
-- Do not cite a simulator result as hardware evidence. Do not claim “complete” for implemented-but-untested features.
-- Update [remediation-log.md](remediation-log.md), [release-checklist.md](release-checklist.md), and (if measurement behaviour changed) [measurement-validation.md](measurement-validation.md) / the audit.
+CI in `.github/workflows/ci.yml` runs the web checks and the Android JVM tests
+on every push and pull request to `main`.
 
----
+## Known gaps and ideas
 
-## 9. Known engineering backlog
-
-- No UI/DOM/instrumentation tests, no lint/format script, no coverage, no CI.
-- No reference-instrument validation; single phone/panel tested.
-- No Windows code signing; unsigned Android key not yet rotated; no R8/minify.
-- No CSP; no link authentication/schema library; link/client and capture engine are large single files.
-- No installer/uninstaller; portable exe only; no auto-update.
-- `(removed)/reference-material/` and third-party notice bundling require owner/legal action (see [licensing-inventory.md](licensing-inventory.md)).
-- Not a Git repository yet; initialise under owner control and keep `.gitignore` intact.
+- No UI or instrumentation tests, no lint script and no coverage report.
+- No reference-instrument validation; only one phone and one display tested.
+- Android release build is not minified (R8 off).
+- The phone link is unauthenticated and plain JSON; it relies on the USB
+  loopback boundary. See [SECURITY.md](../SECURITY.md).
+- No installer, no auto-update; the update check only reports a newer release.
+- Large single files (`electron/main.cjs`, `CaptureEngine.kt`,
+  `src/core/session.ts`) could be split for easier review.
+- HDR/ACM detection and a post-install verification pass are not built yet.

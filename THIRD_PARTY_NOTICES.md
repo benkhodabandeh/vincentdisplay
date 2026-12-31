@@ -151,7 +151,8 @@ TypeScript (Apache-2.0), Vite (MIT), Vitest (MIT), `@vitejs/plugin-react`
 and development tools only. They are not bundled in the shipped application,
 apart from what the framework toolchains include.
 
-## Full inventory
+## Package files
 
-See [`docs/licensing-inventory.md`](docs/licensing-inventory.md) for the
-complete dependency and asset inventory.
+The direct dependency versions are pinned in `package-lock.json` and
+`android/app/build.gradle.kts`. The `LICENSE` and this file are copied into
+the resource folder of the Windows package.
