@@ -45,7 +45,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      # The ubuntu-latest runner image ships the Android SDK and sets ANDROID_HOME.
       - run: npm ci
       - name: Build web assets for Android sync
         run: npm run build
