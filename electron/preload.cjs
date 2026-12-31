@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('vincent', {
   colorStatus: (displayId) => ipcRenderer.invoke('vincent:color-status', displayId),
   colorSet: (req) => ipcRenderer.invoke('vincent:color-set', req),
   colorRestore: (req) => ipcRenderer.invoke('vincent:color-restore', req),
+  checkUpdate: () => ipcRenderer.invoke('vincent:check-update'),
   getLogPath: () => ipcRenderer.invoke('vincent:log-path'),
   showLog: () => ipcRenderer.invoke('vincent:show-log'),
   openExternal: (url) => ipcRenderer.invoke('vincent:open-external', url),

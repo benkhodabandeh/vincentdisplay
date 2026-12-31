@@ -3,10 +3,12 @@ package com.benkhodabandeh.vincent
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
@@ -42,6 +44,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         VincentLog.init(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // A PC calibration session can run for several minutes. Keep the phone
+        // awake so the WebView, the USB link and the camera stay active until
+        // the PC ends the session.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         // WebView remote inspection is a debug-only tool. A release build must not
         // expose the page's JS bridge, camera data or storage over adb/DevTools.
@@ -64,6 +70,20 @@ class MainActivity : Activity() {
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 assetLoader.shouldInterceptRequest(request.url)
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (url.scheme == "https" && url.host == "appassets.androidplatform.net") return false
+                // Repo and release links open in the phone browser, not inside the app.
+                if (url.scheme == "http" || url.scheme == "https") {
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, url))
+                    } catch (e: Exception) {
+                        VincentLog.e("Web", "Could not open the link in a browser: ${e.message}")
+                    }
+                }
+                return true
+            }
 
             override fun onPageFinished(view: WebView, url: String) {
                 VincentLog.i("Web", "page loaded: $url")

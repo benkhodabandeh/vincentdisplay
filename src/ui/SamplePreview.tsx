@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { previewTables, type LevelCProfile } from '../core/profile';
+import sceneUrl from '../assets/sample-scene.jpg?inline';
 
-const W = 640;
-const H = 400;
+const W = 960;
+const H = 600;
+// The painted fallback keeps its own 640 × 400 coordinates and is scaled to W × H.
+const FALLBACK_W = 640;
+const FALLBACK_H = 400;
 
-/** Draw a small photo-like scene that covers shadows, skin tones, foliage, sky and a gray ramp. */
+/** Fallback scene, drawn only until the photo is ready: sky, lake, meadow, trees, flowers and a person. */
 function paintScene(ctx: CanvasRenderingContext2D): void {
   // Sky
   const sky = ctx.createLinearGradient(0, 0, 0, 250);
@@ -156,34 +160,58 @@ function paintScene(ctx: CanvasRenderingContext2D): void {
   ctx.lineTo(168, 262);
   ctx.closePath();
   ctx.fill();
+}
 
-  // Bottom strip: gray steps and colour bars
-  ctx.fillStyle = '#0b0b0b';
-  ctx.fillRect(0, 372, W, 28);
+/** Bottom strip: gray steps and colour bars so the comparison also shows neutrals and primaries. */
+function paintStrip(ctx: CanvasRenderingContext2D): void {
+  const stripH = 34;
+  const top = H - stripH;
+  const pad = 8;
+  const gap = 4;
+  ctx.fillStyle = 'rgba(6, 6, 8, 0.92)';
+  ctx.fillRect(0, top, W, stripH);
+
   const steps = 5;
-  const sw = 320 / steps;
+  const mid = Math.round(W / 2);
+  const sw = (mid - pad * 2 - gap * (steps - 1)) / steps;
   for (let i = 0; i < steps; i++) {
     const v = Math.round((i / (steps - 1)) * 255);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(8 + i * ((320 - 16) / steps), 376, (320 - 16) / steps - 4, 20);
+    ctx.fillRect(pad + i * (sw + gap), top + 5, sw, stripH - 10);
   }
-  const bars = ['#e02020', '#20c040', '#2040e0', '#20c8d8', '#d820c8', '#f0d020'];
-  const bw = (320 - 28) / bars.length;
+
+  const bars = ['#e02020', '#20c040', '#2040e0', '#20c8d0', '#d820c0', '#f0d020'];
+  const bw = (W - mid - pad * 2 - gap * (bars.length - 1)) / bars.length;
   bars.forEach((c, i) => {
     ctx.fillStyle = c;
-    ctx.fillRect(328 + i * (bw + 2), 376, bw, 20);
+    ctx.fillRect(mid + pad + i * (bw + gap), top + 5, bw, stripH - 10);
   });
-  void sw;
 }
 
 /**
  * Split preview: left side shows the picture as the display shows it now (measured
- * tone response), right side shows it with the tone correction applied.
+ * tone response), right side shows it with the tone correction applied. The photo
+ * (two classic cars by a mountain lake, film look) is embedded as a data URL.
  */
 export function SamplePreview({ profile }: { profile: LevelCProfile }) {
   const beforeRef = useRef<HTMLCanvasElement>(null);
   const afterRef = useRef<HTMLCanvasElement>(null);
+  const photoRef = useRef<HTMLImageElement | null>(null);
+  const [photoReady, setPhotoReady] = useState(false);
   const [split, setSplit] = useState(50);
+
+  useEffect(() => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      photoRef.current = img;
+      setPhotoReady(true);
+    };
+    img.src = sceneUrl;
+    return () => {
+      img.onload = null;
+    };
+  }, []);
 
   useEffect(() => {
     const src = document.createElement('canvas');
@@ -191,7 +219,21 @@ export function SamplePreview({ profile }: { profile: LevelCProfile }) {
     src.height = H;
     const sctx = src.getContext('2d', { willReadFrequently: true });
     if (!sctx) return;
-    paintScene(sctx);
+    const photo = photoRef.current;
+    if (photo) {
+      sctx.imageSmoothingEnabled = true;
+      sctx.imageSmoothingQuality = 'high';
+      sctx.drawImage(photo, 0, 0, W, H);
+    } else {
+      const fb = document.createElement('canvas');
+      fb.width = FALLBACK_W;
+      fb.height = FALLBACK_H;
+      const fctx = fb.getContext('2d');
+      if (!fctx) return;
+      paintScene(fctx);
+      sctx.drawImage(fb, 0, 0, W, H);
+    }
+    paintStrip(sctx);
     const img = sctx.getImageData(0, 0, W, H);
     const { before, after } = previewTables(profile);
     const b = new ImageData(new Uint8ClampedArray(img.data), W, H);
@@ -208,7 +250,7 @@ export function SamplePreview({ profile }: { profile: LevelCProfile }) {
     }
     beforeRef.current?.getContext('2d')?.putImageData(b, 0, 0);
     afterRef.current?.getContext('2d')?.putImageData(a, 0, 0);
-  }, [profile]);
+  }, [profile, photoReady]);
 
   return (
     <div className="sp-wrap">

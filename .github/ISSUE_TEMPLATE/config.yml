@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report (private)
+    url: https://github.com/benkhodabandeh/vincentdisplay/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
+  - name: Measurement limits and validation
+    url: https://github.com/benkhodabandeh/vincentdisplay/blob/main/docs/measurement-validation.md
+    about: Read what Vincent Display may and may not claim before reporting accuracy.

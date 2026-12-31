@@ -679,7 +679,7 @@ export function Calibration({
           <div style={{ marginTop: 14 }}>
             <Note tone="warn" icon="alert">
               Tone: {LIVE_LIMITS.framesPerPatch} RAW frames per patch. Colour: {COLOUR_PATCHES.length} patches × {PASSES} passes. If a patch clips, the exposure is lowered and the
-              patch is read again. {mode === 'verify' ? 'The display calibration curve is kept active for this check.' : 'The display calibration curve is reset to identity for this session and restored afterwards.'}
+              patch is read again. The PC stays awake for the whole session. {mode === 'verify' ? 'The display calibration curve is kept active for this check.' : 'The display calibration curve is reset to identity for this session and restored afterwards.'}
             </Note>
           </div>
           {rampNote && (

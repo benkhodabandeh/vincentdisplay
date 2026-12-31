@@ -5,7 +5,7 @@
 // full screen on the chosen display, asks the phone to measure each patch, and
 // returns the reading to the UI by patch ID.
 // Everything is written to a log file: <userData>/logs/vincent.log
-const { app, BrowserWindow, ipcMain, shell, screen, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen, powerSaveBlocker, net: electronNet } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -16,23 +16,32 @@ const { execFile, execFileSync } = require('child_process');
 app.commandLine.appendSwitch('force-color-profile', 'srgb');
 
 const LINK_PORT = 8787;
+const REPO_URL = 'https://github.com/benkhodabandeh/vincentdisplay';
+const RELEASES_API = 'https://api.github.com/repos/benkhodabandeh/vincentdisplay/releases/latest';
+const RELEASES_PAGE = `${REPO_URL}/releases`;
 let win = null;
 let patchWin = null;
 let lastPatch = { r: 0, g: 0, b: 0 };
 let patchPowerBlocker = null;
 function startPatchPowerBlocker() {
-  // Keep the PC display awake while patches are shown: a sleeping panel emits
-  // no light and the phone would read zeros.
+  // Keep the PC awake while patches are shown: a sleeping panel emits no light
+  // and the phone would read zeros. On Windows 'prevent-display-sleep' sets
+  // ES_DISPLAY_REQUIRED and ES_SYSTEM_REQUIRED, so neither the display nor the
+  // system sleeps during the measurement.
   try {
     if (patchPowerBlocker == null || !powerSaveBlocker.isStarted(patchPowerBlocker)) {
       patchPowerBlocker = powerSaveBlocker.start('prevent-display-sleep');
+      log('Power', `display and system sleep blocked for the session (blocker ${patchPowerBlocker})`);
     }
-  } catch (_e) { /* power save blocking is best-effort */ }
+  } catch (e) {
+    log('Power', `could not block sleep during the session: ${e.message}`);
+  }
 }
 function stopPatchPowerBlocker() {
   try {
     if (patchPowerBlocker != null && powerSaveBlocker.isStarted(patchPowerBlocker)) {
       powerSaveBlocker.stop(patchPowerBlocker);
+      log('Power', 'display and system sleep unblocked');
     }
   } catch (_e) { /* ignore */ }
   patchPowerBlocker = null;
@@ -423,14 +432,44 @@ async function setupUsbLink() {
 /* Displays and the full-screen patch window                           */
 /* ------------------------------------------------------------------ */
 
-/** Physical pixel size of an Electron display (DIP bounds -> screen pixels). */
+// Panel resolutions that Windows scales and Electron rounds off. At 225 %
+// scaling a 3840 x 2400 panel has DIP bounds of 1707 x 1067, which converts to
+// 3840.75 x 2400.75 px and rounds to 3841 x 2401. Snap to the real panel mode
+// when it is within 2 px; otherwise round to the nearest even pixel.
+const COMMON_RESOLUTIONS = [
+  [3840, 2400], [3840, 2160], [3440, 1440], [2880, 1800], [3000, 2000], [2560, 1600], [2560, 1440],
+  [2256, 1504], [1920, 1200], [1920, 1080], [1680, 1050], [1600, 900], [1440, 900], [1366, 768], [1280, 800],
+  [1280, 720], [1024, 768],
+];
+function evenDimension(v) {
+  const n = Math.round(v);
+  if (n % 2 === 0) return n;
+  return n - 1 > 0 ? n - 1 : n;
+}
+function cleanPhysicalSize(w, h) {
+  for (const [cw, ch] of COMMON_RESOLUTIONS) {
+    if (Math.abs(w - cw) <= 2 && Math.abs(h - ch) <= 2) return { width: cw, height: ch };
+  }
+  return { width: evenDimension(w), height: evenDimension(h) };
+}
+
+/** Physical pixel size of an Electron display (DIP bounds -> screen pixels), snapped to a round number. */
 function physicalSize(d) {
+  let w = 0;
+  let h = 0;
   try {
     const r = screen.dipToScreenRect(null, d.bounds);
-    if (r && r.width > 0 && r.height > 0) return { width: Math.round(r.width), height: Math.round(r.height) };
+    if (r && r.width > 0 && r.height > 0) {
+      w = r.width;
+      h = r.height;
+    }
   } catch (_e) {}
-  const s = d.scaleFactor > 0 ? d.scaleFactor : 1;
-  return { width: Math.round(d.bounds.width * s), height: Math.round(d.bounds.height * s) };
+  if (!(w > 0 && h > 0)) {
+    const s = d.scaleFactor > 0 ? d.scaleFactor : 1;
+    w = d.bounds.width * s;
+    h = d.bounds.height * s;
+  }
+  return cleanPhysicalSize(w, h);
 }
 
 function displayList() {
@@ -678,6 +717,7 @@ async function openPatch(displayId, opts) {
     patchWin = null;
     old.destroy();
   }
+  stopPatchPowerBlocker();
   lastPatch = { r: 0, g: 0, b: 0 };
   // Verify mode: keep the Windows calibration curve loaded, so the session
   // measures the display through the installed profile. Normal calibration
@@ -781,6 +821,8 @@ async function closePatch() {
   // un-awaited restore; closePatch itself waits for the ramp restore.
   patchWin = null;
   if (w && !w.isDestroyed()) w.close();
+  // The closed handler ignores a detached window, so release the wake lock here.
+  stopPatchPowerBlocker();
   await endRampGuard('patch window closed');
   return { ok: true };
 }
@@ -1079,6 +1121,90 @@ async function colorRestore(req) {
 ipcMain.handle('vincent:color-status', (event, displayId) => (isMainSender(event) ? colorStatus(displayId) : FORBIDDEN()));
 ipcMain.handle('vincent:color-set', (event, req) => (isMainSender(event) ? colorSet(req) : FORBIDDEN()));
 ipcMain.handle('vincent:color-restore', (event, req) => (isMainSender(event) ? colorRestore(req) : FORBIDDEN()));
+
+/* ------------------------------------------------------------------ */
+/* Update check (read-only GitHub release lookup)                      */
+/* ------------------------------------------------------------------ */
+
+function checkForUpdate() {
+  return new Promise((resolve) => {
+    const current = app.getVersion();
+    let done = false;
+    let timer = null;
+    let req = null;
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      resolve(r);
+    };
+    const fail = (error) => finish({ ok: false, current, error });
+    try {
+      req = electronNet.request({ method: 'GET', url: RELEASES_API, redirect: 'follow' });
+    } catch (e) {
+      fail(`Cannot ask GitHub for updates: ${e.message}`);
+      return;
+    }
+    timer = setTimeout(() => {
+      try {
+        req.abort();
+      } catch (_e) {}
+      fail('GitHub did not answer within 10 s. Check the internet connection and try again.');
+    }, 10000);
+    req.setHeader('User-Agent', `Vincent-Display/${current}`);
+    req.setHeader('Accept', 'application/vnd.github+json');
+    req.on('response', (res) => {
+      let body = '';
+      res.on('data', (chunk) => {
+        if (done) return;
+        body += chunk.toString('utf8');
+        if (body.length > 512 * 1024) {
+          try {
+            req.abort();
+          } catch (_e) {}
+          fail('GitHub sent an answer that is too large.');
+        }
+      });
+      res.on('end', () => {
+        if (done) return;
+        if (res.statusCode === 404) {
+          finish({ ok: true, current, latest: null, url: RELEASES_PAGE });
+          return;
+        }
+        if (res.statusCode !== 200) {
+          fail(`GitHub answered with status ${res.statusCode}.`);
+          return;
+        }
+        try {
+          const rel = JSON.parse(body);
+          const latest = String(rel.tag_name || rel.name || '').replace(/^v/i, '').trim();
+          if (!latest) {
+            fail('The latest GitHub release has no version tag.');
+            return;
+          }
+          const url = typeof rel.html_url === 'string' && /^https:\/\/github\.com\//.test(rel.html_url) ? rel.html_url : RELEASES_PAGE;
+          finish({
+            ok: true,
+            current,
+            latest,
+            url,
+            publishedAt: typeof rel.published_at === 'string' ? rel.published_at : null,
+            notes: typeof rel.body === 'string' ? rel.body.slice(0, 2000) : '',
+          });
+        } catch (_e) {
+          fail('GitHub sent an answer that could not be read.');
+        }
+      });
+      res.on('error', (e) => fail(`Cannot reach GitHub (${e.message}).`));
+    });
+    req.on('error', (e) => fail(`Cannot reach GitHub (${e.message}).`));
+    req.end();
+  });
+}
+
+ipcMain.handle('vincent:check-update', (event) =>
+  isMainSender(event) ? checkForUpdate() : { ok: false, current: app.getVersion(), error: 'Not allowed from this window.' },
+);
 
 /* ------------------------------------------------------------------ */
 /* App lifecycle                                                       */

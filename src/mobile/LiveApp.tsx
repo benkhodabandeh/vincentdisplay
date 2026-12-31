@@ -11,16 +11,19 @@ import {
   type NativeEvent,
   type NativeInfo,
 } from './native';
+import { trustLevels } from '../core/brand';
 import { PlacementArt } from '../ui/PlacementGuide';
 import { CameraPreview } from './preview';
+import { MobileSettings } from './MobileSettings';
 import { Kv, Note, Pill, Ring, Spinner } from './ui';
 
-type Tab = 'meter' | 'checks' | 'device';
+type Tab = 'meter' | 'checks' | 'device' | 'settings';
 
 const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'meter', label: 'Meter', icon: 'gauge' },
   { id: 'checks', label: 'Checks', icon: 'shield' },
   { id: 'device', label: 'Device', icon: 'phone' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
 const CHANNEL_COLORS = ['#ff7062', '#6fd6a4', '#7aa7f5'];
@@ -556,7 +559,7 @@ export function LiveApp() {
         <header className="m-top">
           <div className="m-brand">
             <b>Vincent</b>
-            <span>Capture</span>
+            <span>Display</span>
           </div>
           <div className="row" style={{ gap: 6, display: 'flex' }}>
             <Pill tone={link.connected ? 'ok' : 'info'} pulse>
@@ -834,7 +837,7 @@ export function LiveApp() {
                     </div>
                     {link.connected ? (
                       <p className="m-flow-text">
-                        Start a tone check or colour estimate on the PC. The app measures each patch the PC asks for.
+                        Start a calibration on the PC. The app measures each patch the PC asks for.
                       </p>
                     ) : (
                       <ol className="m-steps m-steps-plain">
@@ -1049,18 +1052,9 @@ export function LiveApp() {
                 <p className="m-flow-text" style={{ marginTop: 0 }}>
                   The phone sends RAW camera signal and patch IDs. The PC sets the trust level from the anchor. The phone never claims colour accuracy.
                 </p>
-                {[
-                  { letter: 'A', cls: '', title: 'Reference-anchored', text: 'Not available in live sessions. Needs a reference instrument to anchor the phone.' },
-                  {
-                    letter: 'B',
-                    cls: 'b',
-                    title: 'Camera + factory-profile estimate',
-                    text: 'The PC fits the camera to the display’s factory ICC/EDID profile and checks held-out patches. An estimate with uncertainty, never certified.',
-                  },
-                  { letter: 'C', cls: 'c', title: 'Unanchored · diagnostic', text: 'Relative tone and channel balance only. No ΔE, nits, gamut or white point claims. Can export a tone profile.' },
-                ].map((t) => (
+                {trustLevels(true).map((t) => (
                   <div key={t.letter} className="m-trust-row">
-                    <span className={`m-letter ${t.cls}`}>{t.letter}</span>
+                    <span className={`m-letter ${t.letter === 'A' ? '' : t.letter.toLowerCase()}`}>{t.letter}</span>
                     <div className="m-trust-text">
                       <b>{t.title}</b>
                       <span>{t.text}</span>
@@ -1069,25 +1063,11 @@ export function LiveApp() {
                 ))}
               </div>
 
-              <div className="m-about">
-                <b>
-                  Vincent <em>Display</em>
-                </b>
-                <p>
-                  Android capture app · v{__APP_VERSION__}
-                  <br />
-                  Live RAW camera and USB link. No simulation in this build.
-                </p>
-                <p>
-                  Developed by Benyamin Khodabandeh · Greeni™ AI
-                  <br />
-                  <a href="https://github.com/benkhodabandeh" target="_blank" rel="noreferrer">
-                    github.com/benkhodabandeh
-                  </a>
-                </p>
-              </div>
             </div>
           )}
+
+          {/* ============================ SETTINGS ============================ */}
+          {tab === 'settings' && <MobileSettings live />}
         </main>
 
         <nav className="m-nav" aria-label="Main">

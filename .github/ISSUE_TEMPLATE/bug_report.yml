@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in the desktop app, Android app, build or docs is wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping. Do not paste secrets, keystore files or personal data.
+        For security problems, use the private channel in [SECURITY.md](../blob/main/SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Windows desktop app
+        - Android capture app
+        - Browser preview (simulator)
+        - Build, packaging or CI
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in Settings on the PC and in the Settings tab on the phone.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware and OS
+      description: Phone model, Android version, display model, Windows version, connection (USB hub, cable, adb).
+      placeholder: "Pixel 7a · Android 15 · ASUS OLED · Windows 11 24H2 · USB-C cable"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines or report details
+      description: Remove anything personal first. Logs are in %APPDATA%\Vincent Display\logs\vincent.log and on the phone under Android/data/com.benkhodabandeh.vincent/files/logs/.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before posting
+      options:
+        - label: I searched existing issues.
+          required: true
+        - label: I removed secrets and personal data from logs and screenshots.
+          required: true

@@ -276,7 +276,8 @@ button {
   padding: 0 4px;
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .main {
@@ -2180,7 +2181,7 @@ button {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 640 / 400;
+  aspect-ratio: 960 / 600;
 }
 .sp-top {
   position: absolute;
@@ -3597,6 +3598,15 @@ button.connection-pill:hover {
 
 .settings-about code {
   color: var(--text-2);
+}
+
+.settings-about a {
+  text-decoration: none;
+}
+
+.settings-about a:hover code {
+  color: var(--text);
+  text-decoration: underline;
 }
 
 /* ---- Tables, choice dot, misc ---- */

@@ -95,10 +95,10 @@ export function PlacementArt() {
       <circle cx="160" cy="100" r="8" fill="#1c2a4a" stroke="#efc36b" strokeOpacity="0.6" />
       <circle cx="157" cy="97" r="2.4" fill="#cfe0ff" fillOpacity="0.85" />
       <rect x="148" y="126" width="24" height="4" rx="2" fill="#3a3a4a" />
-      <text x="176" y="140" fill="#cfc8ba" fontSize="9" fontFamily="system-ui, sans-serif">
+      <text x="194" y="142" fill="#14141c" fontWeight="700" fontSize="9.5" fontFamily="system-ui, sans-serif">
         back camera
       </text>
-      <line x1="176" y1="137" x2="166" y2="106" stroke="#cfc8ba" strokeWidth="0.9" />
+      <line x1="192" y1="139" x2="168" y2="107" stroke="#14141c" strokeOpacity="0.8" strokeWidth="1" />
       {/* labels */}
       <text x="36" y="44" fill="#14141c" fillOpacity="0.72" fontSize="8.5" fontFamily="system-ui, sans-serif" letterSpacing="0.06em">
         FULL-SCREEN PATCH

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { trustLevels } from '../core/brand';
 import type { LinkStatus, LiveDisplay } from '../core/live';
 import { TARGETS } from '../core/session';
 import { VIRTUAL_DISPLAYS } from '../core/simulator';
@@ -50,7 +51,6 @@ export function Overview({
   anchorsCount,
   live = false,
   onStart,
-  onColour,
   onOpenDisplays,
   onPickDisplay,
   onOpenReport,
@@ -61,7 +61,6 @@ export function Overview({
   anchorsCount: number;
   live?: boolean;
   onStart: () => void;
-  onColour: () => void;
   onOpenDisplays: () => void;
   onPickDisplay: (id: string | number) => void;
   onOpenReport: (kind: 'tone' | 'colour', id: string) => void;
@@ -131,7 +130,7 @@ export function Overview({
   const heading = live ? (connected ? `${deviceName} is ready.` : 'Connect a phone.') : 'Preview workspace.';
   const lede = live
     ? connected
-      ? 'Choose a measurement to begin. The phone captures RAW signal; this PC solves the numbers and states what they may claim.'
+      ? 'Start a calibration to measure tone and colour. The phone captures RAW signal; this PC solves the numbers and states what they may claim.'
       : 'Connect your Android phone over USB to take live readings. Without a phone, the live app cannot measure.'
     : 'Explore the full workflow with simulated displays and a simulated RAW camera. Nothing in this browser preview is a live measurement.';
 
@@ -146,14 +145,9 @@ export function Overview({
         <div className="home-actions">
           {live ? (
             connected ? (
-              <>
-                <button type="button" className="btn primary lg" onClick={onStart}>
-                  <Icon name="gauge" /> Tone check
-                </button>
-                <button type="button" className="btn subtle lg" onClick={onColour}>
-                  <Icon name="target" /> Colour estimate
-                </button>
-              </>
+              <button type="button" className="btn primary lg" onClick={onStart}>
+                <Icon name="target" /> Calibration
+              </button>
             ) : null
           ) : (
             <>
@@ -316,7 +310,7 @@ export function Overview({
           ) : (
             <p className="panel-copy">
               {live
-                ? 'Finished tone checks and colour estimates are saved here automatically. Nothing leaves this computer.'
+                ? 'Finished calibrations are saved here automatically. Nothing leaves this computer.'
                 : 'Run a simulated session and its report will appear here with its trust level and gate results.'}
             </p>
           )}
@@ -358,7 +352,7 @@ export function Overview({
                   </span>
                 </span>
                 <span className="home-list-action">
-                  Tone check <Icon name="arrowRight" />
+                  Calibration <Icon name="arrowRight" />
                 </span>
               </button>
             ))
@@ -393,35 +387,15 @@ export function Overview({
           <span className="disclosure-hint">{live ? 'Level A is not available live' : 'Simulated in this preview'}</span>
         </summary>
         <div className="trust-list">
-          <div className="trust-row">
-            <span className="trust-letter">A</span>
-            <div>
-              <b>Reference-anchored</b>
-              <p>
-                {live
-                  ? 'Not available in live sessions. Requires a reference instrument to anchor the phone; the simulator can demonstrate the workflow.'
-                  : 'Simulated: a reference measurement anchors the phone so absolute white point, luminance, gamut and ΔE can be claimed.'}
-              </p>
+          {trustLevels(live).map((t) => (
+            <div key={t.letter} className="trust-row">
+              <span className={`trust-letter ${t.letter === 'A' ? '' : t.letter.toLowerCase()}`}>{t.letter}</span>
+              <div>
+                <b>{t.title}</b>
+                <p>{t.text}</p>
+              </div>
             </div>
-          </div>
-          <div className="trust-row">
-            <span className="trust-letter b">B</span>
-            <div>
-              <b>{live ? 'Camera + factory-profile estimate' : 'Spectrally modelled (simulated)'}</b>
-              <p>
-                {live
-                  ? 'The Colour page fits the phone camera to the display’s factory ICC/EDID anchor and checks held-out patches. Reported as an estimate with uncertainty — never certified.'
-                  : 'Simulated: the matrix comes from modelled phone sensitivity and a display spectral file, with stated uncertainty.'}
-              </p>
-            </div>
-          </div>
-          <div className="trust-row">
-            <span className="trust-letter c">C</span>
-            <div>
-              <b>Unanchored · diagnostic</b>
-              <p>Phone only. Relative tone curve and, when additivity passes, channel balance. No ΔE, nits, white point or gamut claims.</p>
-            </div>
-          </div>
+          ))}
         </div>
       </details>
     </div>

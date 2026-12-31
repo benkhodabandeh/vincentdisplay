@@ -2,6 +2,7 @@
  * Bridge to the Android native layer (`window.VincentNative`, see VincentBridge.kt).
  * Events arrive on `window.__vincentNativeEvent(json)`.
  */
+import type { UpdateInfo } from '../core/update';
 
 export interface LinkInfo {
   listening: boolean;
@@ -73,7 +74,8 @@ export type NativeEvent =
   | { type: 'permission'; camera: boolean; requestCode: number }
   | { type: 'preview'; image: string; width: number; height: number }
   | { type: 'preview-state'; on: boolean; width?: number; height?: number }
-  | { type: 'preview-error'; code: string; message: string };
+  | { type: 'preview-error'; code: string; message: string }
+  | ({ type: 'update' } & UpdateInfo);
 
 interface NativeBridge {
   info(): string;
@@ -87,6 +89,7 @@ interface NativeBridge {
   linkStop(): void;
   linkStatus(): string;
   requestPermission(): void;
+  checkUpdate(): void;
   log(text: string): void;
   logPath(): string;
   logTail(maxLines: number): string;
@@ -195,6 +198,10 @@ export const native = {
   },
   requestPermission(): void {
     bridge()?.requestPermission();
+  },
+  /** Ask the native layer to read the latest GitHub release. Answers with an `update` event. */
+  checkUpdate(): void {
+    bridge()?.checkUpdate();
   },
   log(text: string): void {
     try {

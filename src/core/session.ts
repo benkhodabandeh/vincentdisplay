@@ -8,6 +8,7 @@
  *
  * Every reading in this build comes from the virtual hardware in simulator.ts.
  */
+import { BRAND } from './brand';
 import {
   bt1886Eval,
   bt1886Params,
@@ -47,11 +48,12 @@ import {
 } from './targets';
 
 export const SOFTWARE = {
-  name: 'Vincent Display',
-  version: '1.0.0',
-  creator: 'Benyamin Khodabandeh',
-  team: 'Greeni™ AI',
+  name: BRAND.name,
+  version: '0.1.0',
+  creator: BRAND.creator,
+  team: BRAND.team,
   github: 'benkhodabandeh',
+  repository: BRAND.repoUrl,
 };
 
 /** Full-drive additivity gate: full white must be 1 ± this percentage of R + G + B. */

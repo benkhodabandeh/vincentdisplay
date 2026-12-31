@@ -1,6 +1,6 @@
 # Security Policy
 
-**Project:** Vincent Display 1.0.0 — developed by Benyamin Khodabandeh under the Greeni™ AI team.
+**Project:** Vincent Display 0.1.0 — developed by Benyamin Khodabandeh under the Greeni™ AI team.
 
 ## Reporting a vulnerability
 

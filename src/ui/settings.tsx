@@ -1,7 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Chip, Note } from './common';
-import { Icon } from './icons';
+import { BRAND } from '../core/brand';
+import { REPOSITORY_URL, compareVersions } from '../core/update';
+import { Chip, Note, Spinner } from './common';
+import { Icon, type IconName } from './icons';
 import type { Prefs } from './store';
+
+type UpdateState = {
+  tone?: 'ok' | 'bad';
+  icon: IconName;
+  text: string;
+  url?: string;
+  linkLabel?: string;
+};
 
 export function Settings({
   prefs,
@@ -23,6 +33,8 @@ export function Settings({
   notify: (msg: string, tone?: 'ok' | 'bad') => void;
 }) {
   const [logPath, setLogPath] = useState('');
+  const [update, setUpdate] = useState<UpdateState | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
   const hasStoredData = reportsCount > 0 || (!live && anchorsCount > 0);
 
   useEffect(() => {
@@ -32,6 +44,48 @@ export function Settings({
       .then(setLogPath)
       .catch(() => {});
   }, [live]);
+
+  const checkUpdate = async () => {
+    const api = window.vincent;
+    if (!api || updateBusy) return;
+    setUpdateBusy(true);
+    setUpdate(null);
+    try {
+      const res = await api.checkUpdate();
+      if (!res.ok) {
+        setUpdate({ tone: 'bad', icon: 'alert', text: res.error || 'The update check failed.' });
+        return;
+      }
+      if (!res.latest) {
+        setUpdate({
+          icon: 'info',
+          text: 'No release has been published on GitHub yet.',
+          url: res.url,
+          linkLabel: 'Open GitHub releases',
+        });
+        return;
+      }
+      if (compareVersions(res.latest, res.current) > 0) {
+        setUpdate({
+          tone: 'ok',
+          icon: 'download',
+          text: `Version ${res.latest} is available. You have version ${res.current}.`,
+          url: res.url,
+          linkLabel: 'Open the release page',
+        });
+      } else {
+        setUpdate({
+          tone: 'ok',
+          icon: 'check',
+          text: `Vincent Display is up to date. You have version ${res.current}, the latest published version.`,
+        });
+      }
+    } catch (e) {
+      setUpdate({ tone: 'bad', icon: 'alert', text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setUpdateBusy(false);
+    }
+  };
 
   return (
     <div className="page">
@@ -86,12 +140,45 @@ export function Settings({
           )}
           <div className="settings-about">
             <span>
-              Developed by <strong>Benyamin Khodabandeh</strong> under the <strong>Greeni™ AI</strong> team
+              Developed by <strong>{BRAND.creator}</strong> under the <strong>{BRAND.team}</strong> team
             </span>
-            <span>
-              <code>github.com/benkhodabandeh</code>
-            </span>
+            <a href={REPOSITORY_URL} target="_blank" rel="noreferrer">
+              <code>github.com/{BRAND.repo}</code>
+            </a>
           </div>
+        </section>
+
+        <section className="card pad" aria-labelledby="settings-updates-title">
+          <h3 id="settings-updates-title">Updates</h3>
+          <p>Check GitHub for a newer version. This only reads the latest release information; nothing is uploaded.</p>
+          <div className="settings-row">
+            <div>
+              <div className="label">Installed version</div>
+              <div className="meta">v{__APP_VERSION__} · Windows</div>
+            </div>
+            {window.vincent?.checkUpdate ? (
+              <button type="button" className="btn primary sm" onClick={() => void checkUpdate()} disabled={updateBusy}>
+                {updateBusy ? <Spinner /> : <Icon name="refresh" />} {updateBusy ? 'Checking…' : 'Check for updates'}
+              </button>
+            ) : (
+              <span className="meta">Open the Windows app to check for updates.</span>
+            )}
+          </div>
+          {update && (
+            <div style={{ marginTop: 12 }}>
+              <Note tone={update.tone} icon={update.icon}>
+                {update.text}
+                {update.url && update.linkLabel && (
+                  <>
+                    {' '}
+                    <a className="link-inline" href={update.url} target="_blank" rel="noreferrer">
+                      {update.linkLabel}
+                    </a>
+                  </>
+                )}
+              </Note>
+            </div>
+          )}
         </section>
 
         <section className="card pad" aria-labelledby="settings-data-title">

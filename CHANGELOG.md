@@ -4,7 +4,7 @@ All notable changes to Vincent Display are recorded in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] — 2026-12-31
+## [0.1.0] — 2026-12-31
 
 First public source release of Vincent Display, developed by Benyamin
 Khodabandeh under the Greeni™ AI team.
@@ -41,6 +41,11 @@ Khodabandeh under the Greeni™ AI team.
 
 ### Repository and docs
 
+- The before/after split preview in the profile panel now uses a photorealistic
+  film-style picture (two classic cars by a mountain lake) with tone steps and
+  colour bars, embedded as a data URL so the canvas stays readable in Electron.
+- Redesigned README with banner, badges, screenshots, a Mermaid data-flow
+  diagram and GitHub issue templates (bug report, hardware report).
 - Added project `LICENSE` (proprietary, all rights reserved), the Greeni™ AI
   attribution, and `THIRD_PARTY_NOTICES.md`.
 - Added GitHub Actions CI (`npm run check` + Android JVM tests).
@@ -57,4 +62,4 @@ Khodabandeh under the Greeni™ AI team.
 - No installer or auto-update; portable executable only.
 - UI automation, accessibility and multi-monitor/HDR tests are not implemented.
 
-[1.0.0]: https://github.com/benkhodabandeh/vincent-display/releases/tag/v1.0.0
+[0.1.0]: https://github.com/benkhodabandeh/vincentdisplay/releases/tag/v0.1.0

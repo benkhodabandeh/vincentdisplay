@@ -6,6 +6,8 @@ import android.os.Build
 import android.webkit.JavascriptInterface
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.max
 
 /**
@@ -125,6 +127,91 @@ class VincentBridge(
 
     @JavascriptInterface
     fun logTail(maxLines: Int): String = VincentLog.tail(maxLines)
+
+    /**
+     * Read the latest GitHub release on a worker thread. The answer is sent as
+     * an `update` event so the WebView stays responsive while GitHub is asked.
+     */
+    @JavascriptInterface
+    fun checkUpdate() {
+        Thread {
+            val result = fetchLatestRelease()
+            if (result.optBoolean("ok")) {
+                VincentLog.i("Update", "current=${result.optString("current")} latest=${if (result.isNull("latest")) "none" else result.optString("latest")}")
+            } else {
+                VincentLog.e("Update", result.optString("error", "update check failed"))
+            }
+            emit(result.put("type", "update"))
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun appVersion(): String = try {
+        activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0.0.0"
+    } catch (_: Exception) {
+        "0.0.0"
+    }
+
+    private fun fetchLatestRelease(): JSONObject {
+        val current = appVersion()
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Vincent-Display/$current")
+                setRequestProperty("Accept", "application/vnd.github+json")
+            }
+            val code = conn.responseCode
+            if (code == 404) {
+                return JSONObject()
+                    .put("ok", true)
+                    .put("current", current)
+                    .put("latest", JSONObject.NULL)
+                    .put("url", RELEASES_PAGE)
+            }
+            if (code != 200) {
+                return JSONObject().put("ok", false).put("current", current).put("error", "GitHub answered with status $code.")
+            }
+            val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(4096)
+                while (true) {
+                    val n = reader.read(buf)
+                    if (n < 0) break
+                    sb.append(buf, 0, n)
+                    if (sb.length > 512 * 1024) {
+                        return JSONObject().put("ok", false).put("current", current).put("error", "GitHub sent an answer that is too large.")
+                    }
+                }
+                sb.toString()
+            }
+            val rel = JSONObject(body)
+            val raw = rel.optString("tag_name").ifEmpty { rel.optString("name") }.trim()
+            val latest = if (raw.startsWith("v", ignoreCase = true)) raw.substring(1) else raw
+            if (latest.isEmpty()) {
+                return JSONObject().put("ok", false).put("current", current).put("error", "The latest GitHub release has no version tag.")
+            }
+            val html = rel.optString("html_url")
+            val url = if (html.startsWith("https://github.com/")) html else RELEASES_PAGE
+            JSONObject()
+                .put("ok", true)
+                .put("current", current)
+                .put("latest", latest)
+                .put("url", url)
+                .put("publishedAt", if (rel.isNull("published_at")) JSONObject.NULL else rel.optString("published_at"))
+                .put("notes", rel.optString("body").take(2000))
+        } catch (e: Exception) {
+            JSONObject()
+                .put("ok", false)
+                .put("current", current)
+                .put("error", "Cannot reach GitHub (${e.message ?: "network error"}).")
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
     /** PC -> phone line. Commands: measure, end, ping. */
     private fun handleLinkLine(line: String, reply: (String) -> Unit) {
@@ -250,6 +337,8 @@ class VincentBridge(
         /** Diameter of the central reading circle as a fraction of the short side. */
         const val WINDOW_FRACTION = 0.15
         const val BRIDGE_VERSION = "1.2.0"
+        const val RELEASES_API = "https://api.github.com/repos/benkhodabandeh/vincentdisplay/releases/latest"
+        const val RELEASES_PAGE = "https://github.com/benkhodabandeh/vincentdisplay/releases"
 
         @Volatile
         private var shared: LinkServer? = null

@@ -1,5 +1,11 @@
 export {};
 
+/** Vite inlines the preview photo as a data URL so the canvas stays readable in Electron. */
+declare module '*.jpg?inline' {
+  const src: string;
+  export default src;
+}
+
 type Unsubscribe = () => void;
 
 declare global {
@@ -37,6 +43,8 @@ declare global {
       colorSet?: (req: { displayId?: string; iccBase64: string; profileName: string; rampBase64?: string }) => Promise<import('./core/profile').ColorProfileResult>;
       /** Windows Color Management: make an already installed profile the display default again. */
       colorRestore?: (req: { displayId?: string; targetProfile: string }) => Promise<import('./core/profile').ColorProfileResult>;
+      /** Ask GitHub for the latest published release of this repository. */
+      checkUpdate: () => Promise<import('./core/update').UpdateInfo>;
       getLogPath: () => Promise<string>;
       showLog: () => Promise<void>;
       openExternal: (url: string) => Promise<void>;

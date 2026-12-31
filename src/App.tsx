@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BRAND, CREDIT } from './core/brand';
 import type { LinkStatus } from './core/live';
 import type { CalibrationRecord } from './core/profile';
 import type { SessionResult } from './core/session';
@@ -179,7 +180,9 @@ export function App() {
           {navButton({ id: 'settings', label: 'Settings', icon: 'settings' })}
           <div className="sidebar-credit">
             <span>v{__APP_VERSION__}</span>
-            <span title="Developed by Benyamin Khodabandeh under the Greeni™ AI team">B. Khodabandeh · Greeni™ AI</span>
+            <span title={CREDIT}>
+              {BRAND.creator} · {BRAND.team}
+            </span>
           </div>
         </div>
       </aside>
@@ -234,7 +237,6 @@ export function App() {
                 setPresetDisplayId(null);
                 go('calibrate');
               }}
-              onColour={() => go(live ? 'calibrate' : 'colour')}
               onOpenDisplays={() => go('displays')}
               onPickDisplay={pickDisplay}
               onOpenReport={(kind, id) => {
