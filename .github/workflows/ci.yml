@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Typecheck, tests and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Check Electron and PowerShell helper syntax
+        run: |
+          node --check electron/main.cjs
+          node --check electron/preload.cjs
+          pwsh -NoProfile -Command '
+            foreach ($f in "electron/color-profile.ps1", "electron/display-anchor.ps1") {
+              $tokens = $null; $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$tokens, [ref]$errors) | Out-Null
+              if ($errors.Count -gt 0) { Write-Error "$f : $($errors.Count) parse error(s)"; exit 1 }
+              Write-Host "$f : 0 parse errors"
+            }'
+
+  android:
+    name: Android unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Build web assets for Android sync
+        run: npm run build
+      - name: Run Android JVM tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --console=plain --no-daemon

@@ -1,0 +1,36 @@
+# Dependencies and build output
+node_modules/
+dist/
+release/
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+*.hprof
+
+# Local SDK location (contains a machine-specific path)
+android/local.properties
+local.properties
+
+# Signing material and credentials — never commit
+android/keystore/
+android/keystore.properties
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# Third-party APK and decompiled sources used for research only.
+# Not owned by this project and not cleared for publication.
+reverse/
+
+# Local environment, tool state, logs and OS noise
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+.cloud-attachments/
+.freebuff/

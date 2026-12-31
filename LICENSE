@@ -1,0 +1,24 @@
+Copyright © 2026 Benyamin Khodabandeh. Developed under the Greeni™ AI team.
+All rights reserved.
+
+Vincent Display — source code, object code, documentation and associated
+assets in this repository (the "Software").
+
+This Software is proprietary. No licence or other right is granted to use,
+copy, modify, merge, publish, distribute, sublicense, sell or create
+derivative works of the Software, in whole or in part, except with the prior
+written permission of the copyright holder.
+
+The Software is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and noninfringement. In no event shall the
+copyright holder be liable for any claim, damages or other liability arising
+from, out of or in connection with the Software or the use or other dealings
+in the Software.
+
+Third-party components included in or distributed with the Software (for
+example React, Electron, Chromium/Node and the bundled fonts) remain under
+their own licences. See THIRD_PARTY_NOTICES.md for their notices. Nothing in
+this file limits the rights granted by those licences.
+
+"Greeni" and the Greeni™ AI name are marks of their owner.

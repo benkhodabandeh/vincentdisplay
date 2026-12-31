@@ -1,0 +1,85 @@
+{
+  "name": "vincent-display",
+  "productName": "Vincent Display",
+  "version": "1.0.0",
+  "description": "Phone-based display calibration and tone diagnostics for Windows. Developed by Benyamin Khodabandeh under the Greeni™ AI team.",
+  "author": "Benyamin Khodabandeh — Greeni™ AI (https://github.com/benkhodabandeh)",
+  "license": "UNLICENSED",
+  "private": true,
+  "homepage": "https://github.com/benkhodabandeh/vincent-display#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/benkhodabandeh/vincent-display.git"
+  },
+  "bugs": {
+    "url": "https://github.com/benkhodabandeh/vincent-display/issues"
+  },
+  "type": "module",
+  "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "desktop": "electron .",
+    "desktop:dev": "cross-env VINCENT_DEV_URL=http://127.0.0.1:5173 electron .",
+    "dist:win": "npm run build && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "com.benkhodabandeh.vincent",
+    "productName": "Vincent Display",
+    "copyright": "Benyamin Khodabandeh — Greeni™ AI",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Vincent-Display-${version}-win-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Vincent-Display-${version}-portable.exe"
+    }
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.2.5",
+    "@fontsource-variable/jetbrains-mono": "^5.2.5",
+    "@fontsource/instrument-serif": "^5.2.5",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "cross-env": "^7.0.3",
+    "electron": "^37.0.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.8.0",
+    "vite": "^6.3.0",
+    "vitest": "^3.2.0"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  }
+}
