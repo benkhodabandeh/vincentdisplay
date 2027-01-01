@@ -28,11 +28,38 @@ The app is deliberately honest about what it can claim. It is **not a colorimete
 
 ## A look inside
 
-| Profile tab · before / after sample | Android capture app · Settings |
+| Guided calibration · before / after preview | Guided calibration · result |
 |---|---|
-| <img src="docs/images/screenshot-profile.png" alt="Profile tab with before/after sample picture" width="100%" /> | <img src="docs/images/phone.png" alt="Android app Settings tab" width="260" /> |
+| <img src="docs/images/desktop-format.png" alt="Windows desktop app: guided calibration Format step with before/after sample preview" width="100%" /> | <img src="docs/images/desktop-result.png" alt="Windows desktop app: Calibration saved result with measured gamma, tone deviation, white point and channel balance" width="100%" /> |
 
-<p align="center"><em>Windows workspace (browser preview shown) — the split picture compares the measured tone response with the corrected response.</em></p>
+<p align="center"><em>Windows desktop app (production build), populated with demonstration data — the guided calibration measures tone and colour, then previews the correction before it is applied in Windows.</em></p>
+
+| Android capture app · Meter | Android capture app · Settings |
+|---|---|
+| <img src="docs/images/phone-meter.png" alt="Android capture app: live meter tab with PC link and phone placement" width="260" /> | <img src="docs/images/phone.png" alt="Android capture app: Settings tab with updates, version and privacy note" width="260" /> |
+
+<details>
+<summary><strong>More screenshots</strong> — setup, measurement, hardware and the other Android tabs</summary>
+
+<br />
+
+| Guided setup · display anchor | Measuring · tone and colour |
+|---|---|
+| <img src="docs/images/desktop-setup.png" alt="Guided calibration step 1: display selection with factory ICC profile and EDID anchor" width="100%" /> | <img src="docs/images/desktop-measure.png" alt="Live measurement in progress with patch, exposure and session log" width="100%" /> |
+
+| Displays &amp; phone | Settings |
+|---|---|
+| <img src="docs/images/desktop-displays.png" alt="Displays and phone page showing the live display and the connected phone's RAW capabilities" width="100%" /> | <img src="docs/images/desktop-settings.png" alt="Windows desktop app settings, updates and local data" width="100%" /> |
+
+<p align="center"><em>Android capture app (production build): Checks and Device tabs.</em></p>
+
+<p align="center">
+  <img src="docs/images/phone-checks.png" alt="Android capture app: Checks tab" width="200" />
+  &nbsp;
+  <img src="docs/images/phone-device.png" alt="Android capture app: Device capability report" width="200" />
+</p>
+
+</details>
 
 ## Highlights
 
@@ -138,7 +165,7 @@ These limits are shown inside the app, in reports and in exported ICC profile te
 
 ## Data and privacy
 
-Everything stays on the PC and the phone. Reports, preferences and anchors live in browser `localStorage`; logs live in `%APPDATA%\Vincent Display\logs\vincent.log` and `/sdcard/Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log`. Display settings change only when you press **Set in Windows Color Management** in a report's Profile tab. See [`SECURITY.md`](SECURITY.md) for the trust boundaries and data handling.
+Everything stays on the PC and the phone. Reports, preferences and anchors live in browser `localStorage`; logs live in `%APPDATA%\Vincent Display\logs\vincent.log` and `/sdcard/Android/data/com.benkhodabandeh.vincent/files/logs/vincent.log`. Display settings change only when you press **Set in Windows Color Management** in the guided calibration's Apply step. See [`SECURITY.md`](SECURITY.md) for the trust boundaries and data handling.
 
 ## Credits
 
